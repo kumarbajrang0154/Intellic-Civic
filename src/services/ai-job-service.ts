@@ -2,8 +2,11 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { translateComplaintToTargetLanguage } from '@/services/translation-service';
 import { findDuplicateCandidatesForComplaint } from '@/services/duplicate-service';
+import { getComplaintDuplicatesAndCluster } from '@/services/semantic-duplicate-service';
+import { reanalyzeComplaintIntelligence } from '@/services/ai-intelligence-service';
+import { analyzeAndPersistComplaintImage } from '@/services/vision-intelligence-service';
 
-export const aiJobTypes = ['TRANSLATE', 'DUPLICATE_SCAN'] as const;
+export const aiJobTypes = ['TRANSLATE', 'DUPLICATE_SCAN', 'ML_TRIAGE', 'VISION_ANALYZE'] as const;
 export type AiJobType = (typeof aiJobTypes)[number];
 
 export const triggerAiJobsSchema = z.object({
@@ -101,7 +104,7 @@ export async function processPendingAiJobs(
   const batchSize = Math.min(Math.max(options?.batchSize ?? 10, 1), 25);
 
   const translateFn = options?.executors?.translate ?? translateComplaintToTargetLanguage;
-  const dupFn = options?.executors?.duplicateScan ?? findDuplicateCandidatesForComplaint;
+  const dupFn = options?.executors?.duplicateScan;
 
   let pending: any[] = [];
   try {
@@ -145,11 +148,55 @@ export async function processPendingAiJobs(
         });
         jobResult = { targetLanguage: targetLang, provider: out.provider, cached: out.cached };
       } else if (job.jobType === 'DUPLICATE_SCAN') {
-        const res = await dupFn(job.complaintId, { role: 'SUPER_ADMIN' });
+        if (dupFn) {
+          const res = await dupFn(job.complaintId, { role: 'SUPER_ADMIN' });
+          if (!res.ok) {
+            throw new Error(res.error);
+          }
+          jobResult = { matchCount: res.duplicates.length };
+        } else {
+          const res = await getComplaintDuplicatesAndCluster(
+            job.complaintId,
+            { role: 'SUPER_ADMIN' },
+            { refresh: true },
+          );
+          if (!res.ok) {
+            throw new Error(res.error);
+          }
+          jobResult = {
+            matchCount: res.duplicates.length,
+            semanticBackend: res.semanticBackend,
+          };
+        }
+      } else if (job.jobType === 'ML_TRIAGE') {
+        const res = await reanalyzeComplaintIntelligence(
+          job.complaintId,
+          { id: 'system-cron', name: 'System ML Job', role: 'SUPER_ADMIN' },
+          'Background AI triage job executed.',
+        );
+        if (!res.ok) {
+          throw new Error(res.message);
+        }
+        jobResult = {
+          provider: res.data.analysis.provider,
+          modelVersion: res.data.analysis.modelVersion,
+          confidenceScore: res.data.analysis.confidenceScore,
+        };
+      } else if (job.jobType === 'VISION_ANALYZE') {
+        const res = await analyzeAndPersistComplaintImage(job.complaintId, {
+          id: 'system-cron',
+          name: 'System CV Job',
+          role: 'SUPER_ADMIN',
+        });
         if (!res.ok) {
           throw new Error(res.error);
         }
-        jobResult = { matchCount: res.duplicates.length };
+        jobResult = {
+          provider: res.cvResult.provider,
+          status: res.cvResult.status,
+          predictedClass: res.cvResult.predictedClass,
+          detectionCount: res.cvResult.detectionCount,
+        };
       } else {
         throw new Error(`Unsupported AI job type: ${String(job.jobType)}`);
       }

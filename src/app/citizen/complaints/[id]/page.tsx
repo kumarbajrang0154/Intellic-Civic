@@ -37,6 +37,7 @@ import {
 import { AppShell } from '@/components/layout/app-shell';
 import { toast } from 'sonner';
 import { ComplaintTranslatorCard } from '@/components/complaints/complaint-translator-card';
+import { VisionAnalysisCard } from '@/components/complaints/vision-analysis-card';
 
 interface ComplaintDetail {
   id: string;
@@ -53,6 +54,12 @@ interface ComplaintDetail {
   needsTriage?: boolean;
   originalCategory?: { id: string; name: string } | null;
   department?: { id: string; name: string } | null;
+  cluster?: {
+    id: string;
+    clusterCode: string;
+    title: string;
+    primaryComplaintId?: string | null;
+  } | null;
   location?: { address?: string; latitude?: number; longitude?: number } | null;
   evidence?: { id: string; imageUrl: string; stage: string; uploadedAt: string }[];
   statusHistory?: {
@@ -463,6 +470,14 @@ export default function CitizenComplaintDetailPage() {
               >
                 {getStatusLabel(complaint.status)}
               </Badge>
+              {complaint.cluster && (
+                <Badge
+                  variant="outline"
+                  className="bg-indigo-50 text-indigo-800 border-indigo-200 text-xs font-mono"
+                >
+                  Cluster {complaint.cluster.clusterCode}
+                </Badge>
+              )}
               {complaint.category && (
                 <Badge variant="outline" className="text-xs">
                   {complaint.category.name}
@@ -795,6 +810,9 @@ export default function CitizenComplaintDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Module 4: AI Computer Vision & Evidence Diagnostics */}
+          <VisionAnalysisCard complaintId={complaint.id} canAnalyze />
 
           {/* Evidence Photos Gallery */}
           <Card className="shadow-sm">

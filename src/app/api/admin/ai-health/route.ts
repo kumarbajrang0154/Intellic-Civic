@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth';
 import { checkAiHealth, getGeminiModel } from '@/services/gemini-service';
+import { checkMlEngineHealth } from '@/services/ai-intelligence-service';
 import { checkRateLimit, rateLimitErrorResponse } from '@/lib/rate-limit';
 
 export const maxDuration = 30;
@@ -17,8 +18,8 @@ export async function GET(req: NextRequest) {
       return rateLimitErrorResponse(rateLimitResult);
     }
 
-    const health = await checkAiHealth();
-    return NextResponse.json(health, { status: 200 });
+    const [health, mlEngine] = await Promise.all([checkAiHealth(), checkMlEngineHealth()]);
+    return NextResponse.json({ ...health, mlEngine }, { status: 200 });
   } catch (error: any) {
     return NextResponse.json(
       {

@@ -3,11 +3,9 @@
 import * as React from 'react';
 import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
-import type { ComplaintMapItem } from './complaints-map-inner';
+import type { ComplaintMapItem, GeoHotspotMapOverlay, MapViewMode } from './complaints-map-inner';
 
-export type { ComplaintMapItem };
-
-export type MapViewMode = 'markers' | 'heatmap' | 'both';
+export type { ComplaintMapItem, GeoHotspotMapOverlay, MapViewMode };
 
 interface ComplaintsMapProps {
   complaints: ComplaintMapItem[];
@@ -17,6 +15,9 @@ interface ComplaintsMapProps {
   defaultZoom?: number;
   initialViewMode?: MapViewMode;
   showLayerToggle?: boolean;
+  hotspots?: GeoHotspotMapOverlay[];
+  selectedHotspotId?: string | null;
+  onSelectHotspot?: (clusterId: string | null) => void;
 }
 
 const ComplaintsMapInner = dynamic(() => import('./complaints-map-inner'), {

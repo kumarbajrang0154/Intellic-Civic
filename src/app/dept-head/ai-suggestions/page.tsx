@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Sparkles,
   CheckCircle2,
@@ -10,15 +9,15 @@ import {
   Loader2,
   Calendar,
   Brain,
-  ArrowRight,
-  HelpCircle,
   Check,
   X,
+  Globe,
 } from 'lucide-react';
 import { AppShell } from '@/components/shared/app-shell';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AICard } from '@/components/ui/ai-card';
@@ -34,7 +33,26 @@ interface AiSuggestedComplaint {
   language?: string | null;
   titleEn?: string | null;
   descriptionEn?: string | null;
+  priority?: string | null;
   createdAt: string;
+  category?: { name: string } | null;
+  aiRecommendedDepartment?: { id: string; name: string } | null;
+  aiPrediction?: {
+    suggestedCategoryId?: string | null;
+    suggestedCategory?: { id: string; name: string } | null;
+    suggestedDepartmentId?: string | null;
+    suggestedDepartment?: { id: string; name: string } | null;
+    suggestedPriority?: string | null;
+    confidenceScore?: number | null;
+    suggestedSummary?: string | null;
+    detectedLanguage?: string | null;
+    explanationJson?: {
+      reasoning?: string;
+      categoryFactors?: Array<{ token: string; impact: number; direction: string }>;
+      priorityReasons?: string[];
+    } | null;
+    rawResponse?: Record<string, any>;
+  } | null;
   aiSuggestion?: {
     suggestedCategoryId?: string;
     suggestedDepartmentId?: string;
@@ -42,11 +60,9 @@ interface AiSuggestedComplaint {
     confidenceScore?: number;
     reasoning?: string;
   };
-  category?: { name: string };
 }
 
 export default function AiSuggestionsPage() {
-  const router = useRouter();
   const staffLanguage = useStaffComplaintLanguage();
 
   const [user, setUser] = React.useState<{ name: string; role: 'DEPARTMENT_HEAD'; departmentId?: string }>({
@@ -59,6 +75,8 @@ export default function AiSuggestionsPage() {
   const [processingId, setProcessingId] = React.useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [priorityOverrides, setPriorityOverrides] = React.useState<Record<string, string>>({});
+  const [overrideReasons, setOverrideReasons] = React.useState<Record<string, string>>({});
 
   const fetchSuggestions = React.useCallback(async () => {
     setLoading(true);
@@ -102,11 +120,19 @@ export default function AiSuggestionsPage() {
     setActionSuccess(null);
     setError(null);
 
-    const currentSuggestion = suggestions.find((s) => s.id === complaintId);
+    const current = suggestions.find((s) => s.id === complaintId);
     const targetDeptId =
-      currentSuggestion?.aiSuggestion?.suggestedDepartmentId ||
-      (currentSuggestion as any)?.aiPrediction?.suggestedDepartmentId ||
+      current?.aiPrediction?.suggestedDepartmentId ||
+      current?.aiSuggestion?.suggestedDepartmentId ||
+      current?.aiRecommendedDepartment?.id ||
       user.departmentId;
+
+    const chosenPriority =
+      priorityOverrides[complaintId] ||
+      current?.aiPrediction?.suggestedPriority ||
+      current?.priority ||
+      undefined;
+    const reasonText = overrideReasons[complaintId]?.trim();
 
     try {
       const res = await fetch(`/api/complaints/${complaintId}/verify-triage`, {
@@ -114,7 +140,9 @@ export default function AiSuggestionsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           departmentId: targetDeptId,
-          notes: 'Confirmed AI suggestion tier routing by Department Head.',
+          ...(chosenPriority ? { priority: chosenPriority } : {}),
+          ...(reasonText ? { overrideReason: reasonText } : {}),
+          notes: reasonText || 'Confirmed AI suggestion tier routing by Department Head.',
         }),
       });
 
@@ -123,7 +151,7 @@ export default function AiSuggestionsPage() {
         throw new Error(data.message || 'Failed to confirm assignment');
       }
 
-      setActionSuccess(`Complaint successfully confirmed and added to your department queue.`);
+      setActionSuccess('Complaint verified and assigned to your department queue.');
       setSuggestions((prev) => prev.filter((s) => s.id !== complaintId));
     } catch (err: any) {
       setError(err.message || 'Failed to confirm suggestion');
@@ -137,10 +165,13 @@ export default function AiSuggestionsPage() {
     setActionSuccess(null);
     setError(null);
 
+    const reasonText = overrideReasons[complaintId]?.trim();
+
     try {
       const res = await fetch(`/api/complaints/${complaintId}/reject-suggestion`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reasonText ? { reason: reasonText } : {}),
       });
 
       if (!res.ok) {
@@ -148,7 +179,7 @@ export default function AiSuggestionsPage() {
         throw new Error(data.message || 'Failed to reject suggestion');
       }
 
-      setActionSuccess(`Complaint suggestion rejected and returned to Admin Triage Queue.`);
+      setActionSuccess('Complaint suggestion rejected and returned to Admin Triage Queue.');
       setSuggestions((prev) => prev.filter((s) => s.id !== complaintId));
     } catch (err: any) {
       setError(err.message || 'Failed to reject suggestion');
@@ -160,17 +191,16 @@ export default function AiSuggestionsPage() {
   return (
     <AppShell user={user}>
       <div className="space-y-6 p-6 max-w-7xl mx-auto">
-        {/* Top Header */}
         <div className="border-b border-slate-200 pb-4">
           <div className="flex items-center gap-2 font-bold text-sm text-ai-indigo mb-1">
             <Sparkles className="h-4 w-4" />
-            <span>AI Triage Verification (SUGGEST_ONLY Tier)</span>
+            <span>AI Triage Verification (Human-in-the-Loop)</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             AI Suggestions Pending Department Confirmation
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Review complaints where Gemini AI suggested your department with moderate confidence. Confirming will assign the complaint to your department queue.
+            Inspect model category/priority predictions, SHAP feature explanations, and summaries before confirming or overriding.
           </p>
         </div>
 
@@ -220,9 +250,26 @@ export default function AiSuggestionsPage() {
         ) : (
           <div className="space-y-4">
             {suggestions.map((item) => {
-              const confidence = item.aiSuggestion?.confidenceScore
-                ? Math.round(item.aiSuggestion.confidenceScore * 100)
-                : 75;
+              const ai = item.aiPrediction;
+              const rawScore = ai?.confidenceScore ?? item.aiSuggestion?.confidenceScore;
+              const confText = typeof rawScore === 'number' ? `${Math.round(rawScore * 100)}% Confidence` : 'Unscored';
+
+              const reasoning =
+                ai?.explanationJson?.reasoning ||
+                ai?.rawResponse?.explanation?.reasoning ||
+                ai?.rawResponse?.aiRouting?.reasoning ||
+                item.aiSuggestion?.reasoning;
+              const factors = ai?.explanationJson?.categoryFactors || ai?.rawResponse?.explanation?.categoryFactors || [];
+              const summary = ai?.suggestedSummary || ai?.rawResponse?.summary;
+              const lang = ai?.detectedLanguage || item.language || 'en';
+              const categoryLabel =
+                ai?.suggestedCategory?.name || item.category?.name || 'General Issue';
+              const suggestedPriority =
+                priorityOverrides[item.id] ||
+                ai?.suggestedPriority ||
+                item.aiSuggestion?.suggestedPriority ||
+                item.priority ||
+                'MEDIUM';
 
               const { displayTitle, displayDescription, isTitleFallback, isDescFallback } = getStaffComplaintText(item, staffLanguage);
 
@@ -235,27 +282,79 @@ export default function AiSuggestionsPage() {
                       {isTitleFallback && <OriginalLanguageBadge />}
                     </span>
                   }
-                  subtitle={`Ticket #${item.ticketId} • ${item.category?.name || 'General Issue'}`}
-                  badgeText={`${confidence}% Confidence`}
+                  subtitle={`Ticket #${item.ticketId} • ${categoryLabel} • Priority: ${suggestedPriority}`}
+                  badgeText={confText}
                   variant="subtle"
                 >
                   <div className="space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded border border-slate-200">
+                        <Globe className="h-3 w-3" /> Language: {lang.toUpperCase()}
+                      </span>
+                      {ai?.suggestedDepartment?.name && (
+                        <span className="bg-white px-2 py-0.5 rounded border border-slate-200">
+                          Recommended Dept: <strong>{ai.suggestedDepartment.name}</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    {summary && (
+                      <div className="p-2.5 rounded-lg border border-slate-200 bg-white text-slate-800">
+                        <span className="font-semibold">AI Summary: </span>
+                        {summary}
+                      </div>
+                    )}
+
                     <p className="text-slate-700 leading-relaxed bg-white p-3 rounded-lg border border-slate-100">
                       {displayDescription}
                       {isDescFallback && <span className="block mt-2"><OriginalLanguageBadge /></span>}
                     </p>
 
-                    {item.aiSuggestion?.reasoning && (
-                      <div className="p-3 rounded-lg border border-indigo-100 bg-indigo-50/50 space-y-1">
+                    {reasoning && (
+                      <div className="p-3 rounded-lg border border-indigo-100 bg-indigo-50/50 space-y-1.5">
                         <div className="flex items-center gap-1.5 font-bold text-indigo-900">
                           <Brain className="h-4 w-4 text-indigo-600" />
-                          <span>Gemini AI Reason Code</span>
+                          <span>Explainable AI Reasoning</span>
                         </div>
-                        <p className="text-indigo-800 italic leading-normal">
-                          &ldquo;{item.aiSuggestion.reasoning}&rdquo;
-                        </p>
+                        <p className="text-indigo-800 italic leading-normal">&ldquo;{reasoning}&rdquo;</p>
+                        {factors.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {factors.slice(0, 5).map((f: any, idx: number) => (
+                              <span
+                                key={`${f.token}-${idx}`}
+                                className="px-1.5 py-0.5 rounded bg-white text-indigo-900 border border-indigo-200 font-mono text-[10px]"
+                              >
+                                {f.token} ({f.impact >= 0 ? '+' : ''}
+                                {Number(f.impact).toFixed(2)})
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
+
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <Select
+                        value={suggestedPriority}
+                        onChange={(e) =>
+                          setPriorityOverrides((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        className="sm:w-44 h-9 text-xs"
+                      >
+                        <option value="LOW">Priority: LOW</option>
+                        <option value="MEDIUM">Priority: MEDIUM</option>
+                        <option value="HIGH">Priority: HIGH</option>
+                        <option value="CRITICAL">Priority: CRITICAL</option>
+                      </Select>
+                      <Input
+                        placeholder="Optional override/rejection reason..."
+                        value={overrideReasons[item.id] || ''}
+                        onChange={(e) =>
+                          setOverrideReasons((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        className="flex-1 h-9 text-xs"
+                      />
+                    </div>
 
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200/60">
                       <span className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -305,4 +404,3 @@ export default function AiSuggestionsPage() {
     </AppShell>
   );
 }
-

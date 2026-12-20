@@ -16,7 +16,17 @@ interface VerificationState {
     sameLocationLikelihood: number;
     confidence: number;
     summary: string;
-    provider: 'gemini' | 'heuristic';
+    provider: 'gemini' | 'heuristic' | 'python-yolo-opencv';
+    modelVersion?: string;
+    inferenceMs?: number;
+    cvMetrics?: {
+      ssim: number;
+      histogramCorrelation: number;
+      pixelChangeRatio: number;
+      sameImageDetected: boolean;
+      beforeDetectionCount: number;
+      afterDetectionCount: number;
+    };
   };
 }
 
@@ -31,7 +41,10 @@ export function BeforeAfterVerifierCard({ complaintId }: { complaintId: string }
     try {
       const res = await fetch(`/api/complaints/${complaintId}/verify-before-after`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-handled-inline': 'true',
+        },
         body: JSON.stringify({}),
       });
       const data = await res.json().catch(() => ({}));
@@ -103,6 +116,25 @@ export function BeforeAfterVerifierCard({ complaintId }: { complaintId: string }
                 {result.verification.provider}
               </Badge>
             </div>
+            {result.verification.cvMetrics && (
+              <div className="grid grid-cols-3 gap-2 rounded-md border border-slate-200 bg-slate-50 p-2 text-[11px]">
+                <div>
+                  <span className="text-slate-500 block">SSIM Similarity</span>
+                  <strong>{result.verification.cvMetrics.ssim.toFixed(3)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Surface Delta</span>
+                  <strong>{Math.round(result.verification.cvMetrics.pixelChangeRatio * 100)}%</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">YOLO Hazards</span>
+                  <strong>
+                    {result.verification.cvMetrics.beforeDetectionCount} →{' '}
+                    {result.verification.cvMetrics.afterDetectionCount}
+                  </strong>
+                </div>
+              </div>
+            )}
             <p className="text-xs text-slate-700 leading-relaxed">{result.verification.summary}</p>
           </div>
         )}

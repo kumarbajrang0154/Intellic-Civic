@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
 import { PageHeader } from '@/components/admin/page-header';
 import { PriorityBadge } from '@/components/admin/priority-badge';
@@ -14,19 +15,24 @@ interface AiLogEntry {
   ticketId: string;
   title: string;
   description: string;
+  language?: string | null;
   status: string;
   priority: string | null;
   createdAt: string;
-  category?: { name: string };
-  department?: { name: string };
+  category?: { name: string } | null;
+  department?: { name: string } | null;
   aiPrediction?: {
-    confidenceScore?: number;
-    suggestedCategory?: { name: string };
-    suggestedDepartment?: { name: string };
-    suggestedPriority?: string;
+    confidenceScore?: number | null;
+    suggestedCategory?: { name: string } | null;
+    suggestedDepartment?: { name: string } | null;
+    suggestedPriority?: string | null;
+    detectedLanguage?: string | null;
+    modelVersion?: string | null;
+    inferenceMs?: number | null;
+    overriddenAt?: string | null;
     isRejected: boolean;
-    createdAt: string;
-  };
+    createdAt?: string | null;
+  } | null;
 }
 
 export default function AiLogsPage() {
@@ -69,14 +75,15 @@ export default function AiLogsPage() {
         (e) =>
           e.ticketId.toLowerCase().includes(q) ||
           e.title.toLowerCase().includes(q) ||
-          e.aiPrediction?.suggestedCategory?.name.toLowerCase().includes(q) ||
-          e.aiPrediction?.suggestedDepartment?.name.toLowerCase().includes(q),
+          e.aiPrediction?.suggestedCategory?.name?.toLowerCase().includes(q) ||
+          e.aiPrediction?.suggestedDepartment?.name?.toLowerCase().includes(q) ||
+          e.aiPrediction?.modelVersion?.toLowerCase().includes(q),
       ),
     );
   }, [search, entries]);
 
-  function confColor(score?: number) {
-    if (!score) return 'text-slate-400';
+  function confColor(score?: number | null) {
+    if (typeof score !== 'number') return 'text-slate-400';
     if (score >= 0.8) return 'text-emerald-600';
     if (score >= 0.6) return 'text-amber-600';
     return 'text-red-600';
@@ -87,15 +94,15 @@ export default function AiLogsPage() {
       <div className="space-y-6">
         <PageHeader
           title="AI Processing Logs"
-          description="All complaints processed by the AI classification engine with confidence scores and predictions"
+          description="Complaints processed by the Module 1 ML + LLM pipeline with confidence, language, latency, and human override audit"
         />
 
         <div className="flex items-center justify-between gap-4">
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <Input
               className="pl-9"
-              placeholder="Search ticket, title, category..."
+              placeholder="Search ticket, title, category, model..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -122,9 +129,11 @@ export default function AiLogsPage() {
                       'AI Category',
                       'AI Department',
                       'AI Priority',
+                      'Lang',
                       'Confidence',
+                      'Model / Latency',
                       'Status',
-                      'AI Result',
+                      'Review State',
                       'Processed',
                     ].map((h) => (
                       <th
@@ -140,33 +149,39 @@ export default function AiLogsPage() {
                   {filtered.map((entry) => {
                     const ai = entry.aiPrediction;
                     const confidence = ai?.confidenceScore;
+                    const lang = ai?.detectedLanguage || entry.language || '—';
                     return (
                       <tr key={entry.id} className="hover:bg-slate-50 transition-colors">
                         <td className="px-4 py-3">
-                          <div className="font-mono text-xs text-ic-action font-semibold">
+                          <Link href={`/admin/complaints/${entry.id}`} className="font-mono text-xs text-ic-action font-semibold hover:underline">
                             #{entry.ticketId}
-                          </div>
+                          </Link>
                           <div className="text-xs text-slate-500 truncate max-w-[140px] mt-0.5">
                             {entry.title}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
+                        <td className="px-4 py-3 text-xs text-slate-700">
                           {ai?.suggestedCategory?.name ?? '—'}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
+                        <td className="px-4 py-3 text-xs text-slate-700">
                           {ai?.suggestedDepartment?.name ?? '—'}
                         </td>
                         <td className="px-4 py-3">
                           <PriorityBadge priority={ai?.suggestedPriority ?? null} />
                         </td>
+                        <td className="px-4 py-3 text-xs font-mono uppercase text-slate-600">
+                          {lang}
+                        </td>
                         <td className="px-4 py-3">
-                          <span
-                            className={`text-sm font-bold ${confColor(confidence)}`}
-                          >
-                            {confidence != null
+                          <span className={`text-sm font-bold ${confColor(confidence)}`}>
+                            {typeof confidence === 'number'
                               ? `${Math.round(confidence * 100)}%`
                               : '—'}
                           </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500 font-mono whitespace-nowrap">
+                          {ai?.modelVersion || 'legacy'}
+                          {typeof ai?.inferenceMs === 'number' ? ` (${ai.inferenceMs}ms)` : ''}
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge status={entry.status} />
@@ -177,16 +192,18 @@ export default function AiLogsPage() {
                               className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                                 ai.isRejected
                                   ? 'bg-red-50 text-red-700'
+                                  : ai.overriddenAt
+                                  ? 'bg-amber-50 text-amber-800'
                                   : 'bg-emerald-50 text-emerald-700'
                               }`}
                             >
-                              {ai.isRejected ? 'Rejected' : 'Accepted'}
+                              {ai.isRejected ? 'Rejected' : ai.overriddenAt ? 'Overridden' : 'Accepted'}
                             </span>
                           ) : (
                             <span className="text-xs text-slate-400">Pending</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-xs text-slate-400">
+                        <td className="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">
                           {ai?.createdAt
                             ? new Date(ai.createdAt).toLocaleDateString('en-IN', {
                                 day: '2-digit',

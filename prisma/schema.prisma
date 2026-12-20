@@ -2,7 +2,7 @@
 
 generator client {
   provider      = "prisma-client-js"
-  binaryTargets = ["native", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
+  binaryTargets = ["native", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x", "debian-openssl-3.0.x"]
 }
 
 datasource db {
@@ -65,6 +65,21 @@ enum NotificationType {
   COMPLAINT_REOPENED
 }
 
+enum AiPredictionEventType {
+  INITIAL_PREDICTION
+  REANALYZED
+  HUMAN_CONFIRMED
+  HUMAN_OVERRIDDEN
+  HUMAN_REJECTED
+}
+
+enum DuplicateReviewStatus {
+  PENDING_REVIEW
+  CONFIRMED_DUPLICATE
+  LINKED_RELATED
+  DISMISSED
+}
+
 // ==========================================
 // MODELS
 // ==========================================
@@ -78,10 +93,11 @@ model Municipality {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users       User[]
-  complaints  Complaint[]
-  departments Department[]
-  contractors Contractor[]
+  users             User[]
+  complaints        Complaint[]
+  departments       Department[]
+  contractors       Contractor[]
+  complaintClusters ComplaintCluster[]
 
   @@map("municipalities")
 }
@@ -133,6 +149,10 @@ model User {
   recordedMaterialEntries ComplaintMaterialEntry[] @relation("RecordedMaterialEntries")
   pushSubscriptions       PushSubscription[]
   contractorWorkOrders    ContractorWorkOrder[]    @relation("AssignedContractorWorkOrders")
+  overriddenAiPredictions  AiPrediction[]           @relation("AiPredictionOverrider")
+  aiPredictionHistories    AiPredictionHistory[]    @relation("AiPredictionHistoryActor")
+  reviewedDuplicateMatches DuplicateMatch[]         @relation("DuplicateMatchReviewer")
+  createdComplaintClusters ComplaintCluster[]       @relation("ClusterCreator")
 
   @@map("users")
 }
@@ -181,6 +201,7 @@ model Department {
   aiPredictions           AiPrediction[]
   fieldWorkers            FieldWorker[]
   contractors             Contractor[]
+  complaintClusters       ComplaintCluster[]
 
   @@map("departments")
 }
@@ -195,8 +216,9 @@ model Category {
 
   department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
 
-  complaints    Complaint[]
-  aiPredictions AiPrediction[]
+  complaints        Complaint[]
+  aiPredictions     AiPrediction[]
+  complaintClusters ComplaintCluster[]
 
   @@map("categories")
 }
@@ -213,6 +235,7 @@ model Complaint {
   departmentId               String?
   aiRecommendedDepartmentId String?
   municipalityId             String?
+  clusterId                  String?
   isVoiceInput               Boolean         @default(false)
   voiceTranscript            String?         @db.Text
   language                   String?
@@ -240,8 +263,10 @@ model Complaint {
   category                Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   department              Department?   @relation("DepartmentComplaints", fields: [departmentId], references: [id], onDelete: SetNull)
   aiRecommendedDepartment Department?   @relation("AiRecommendedDepartmentComplaints", fields: [aiRecommendedDepartmentId], references: [id], onDelete: SetNull)
-  municipality            Municipality? @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
-  assignedFieldWorker     User?         @relation("FieldWorkerAssignments", fields: [assignedFieldWorkerId], references: [id], onDelete: SetNull)
+  municipality            Municipality?     @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
+  assignedFieldWorker     User?             @relation("FieldWorkerAssignments", fields: [assignedFieldWorkerId], references: [id], onDelete: SetNull)
+  cluster                 ComplaintCluster? @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
+  primaryCluster          ComplaintCluster? @relation("ClusterPrimaryComplaint")
 
   images             ComplaintImage[]
   location           ComplaintLocation?
@@ -254,14 +279,18 @@ model Complaint {
   notifications      Notification[]
   feedback           Feedback?
   votes              ComplaintVote[]
-  materialEntries    ComplaintMaterialEntry[]
-  contractorOrders   ContractorWorkOrder[]
-  aiProcessingJobs   AiProcessingJob[]
+  materialEntries       ComplaintMaterialEntry[]
+  contractorOrders      ContractorWorkOrder[]
+  aiProcessingJobs      AiProcessingJob[]
+  aiPredictionHistories AiPredictionHistory[]
+  imageVisionAnalyses   ImageVisionAnalysis[]
+  investigationBriefs   InvestigationBrief[]
 
   @@index([status])
   @@index([departmentId])
   @@index([citizenId])
   @@index([municipalityId])
+  @@index([clusterId])
   @@index([escalatedAt])
   @@index([departmentId, status])
   @@index([municipalityId, status])
@@ -286,11 +315,13 @@ model ComplaintLocation {
   latitude    Float
   longitude   Float
   address     String?  @db.Text
+  ward        String?  @db.VarChar(120)
   createdAt   DateTime @default(now())
 
   complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
 
   @@index([latitude, longitude])
+  @@index([ward])
   @@map("complaint_locations")
 }
 
@@ -303,26 +334,107 @@ model AiPrediction {
   confidenceScore       Float?
   rawResponse           Json?
   isRejected            Boolean        @default(false)
+  suggestedSummary      String?        @db.Text
+  detectedLanguage      String?
+  modelVersion          String?
+  explanationJson       Json?
+  overriddenByUserId    String?
+  overriddenAt          DateTime?
+  overrideReason        String?        @db.Text
+  inferenceMs           Int?
   createdAt             DateTime       @default(now())
 
   complaint           Complaint   @relation(fields: [complaintId], references: [id], onDelete: Cascade)
   suggestedCategory   Category?   @relation(fields: [suggestedCategoryId], references: [id], onDelete: SetNull)
   suggestedDepartment Department? @relation(fields: [suggestedDepartmentId], references: [id], onDelete: SetNull)
+  overriddenByUser    User?       @relation("AiPredictionOverrider", fields: [overriddenByUserId], references: [id], onDelete: SetNull)
 
   @@map("ai_predictions")
 }
 
+model AiPredictionHistory {
+  id                    String                @id @default(uuid())
+  complaintId           String
+  eventType             AiPredictionEventType
+  modelName             String
+  modelVersion          String
+  provider              String
+  suggestedCategoryId   String?
+  suggestedDepartmentId String?
+  suggestedPriority     PriorityLevel?
+  confidenceScore       Float?
+  detectedLanguage      String?
+  summary               String?               @db.Text
+  explanationJson       Json?
+  actorUserId           String?
+  notes                 String?               @db.Text
+  inferenceMs           Int?
+  createdAt             DateTime              @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  actorUser User?     @relation("AiPredictionHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, createdAt])
+  @@index([eventType])
+  @@map("ai_prediction_histories")
+}
+
 model DuplicateMatch {
-  id                 String   @id @default(uuid())
+  id                 String                @id @default(uuid())
   complaintId        String
   matchedComplaintId String
   similarityScore    Float
-  createdAt          DateTime @default(now())
+  semanticScore      Float?
+  lexicalScore       Float?
+  categoryMatch      Boolean               @default(false)
+  geoScore           Float?
+  geoDistanceMeters  Float?
+  temporalScore      Float?
+  modelVersion       String?
+  reviewStatus       DuplicateReviewStatus @default(PENDING_REVIEW)
+  reviewedByUserId   String?
+  reviewedAt         DateTime?
+  reviewNotes        String?               @db.Text
+  explanationJson    Json?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @default(now()) @updatedAt
 
   complaint        Complaint @relation("PrimaryComplaint", fields: [complaintId], references: [id], onDelete: Cascade)
   matchedComplaint Complaint @relation("MatchedComplaint", fields: [matchedComplaintId], references: [id], onDelete: Cascade)
+  reviewedByUser   User?     @relation("DuplicateMatchReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
 
+  @@unique([complaintId, matchedComplaintId])
+  @@index([complaintId, similarityScore])
+  @@index([matchedComplaintId])
+  @@index([reviewStatus])
   @@map("duplicate_matches")
+}
+
+model ComplaintCluster {
+  id                 String   @id @default(uuid())
+  clusterCode        String   @unique
+  title              String
+  primaryComplaintId String?  @unique
+  categoryId         String?
+  departmentId       String?
+  municipalityId     String?
+  centroidLatitude   Float?
+  centroidLongitude  Float?
+  isActive           Boolean  @default(true)
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  primaryComplaint Complaint?    @relation("ClusterPrimaryComplaint", fields: [primaryComplaintId], references: [id], onDelete: SetNull)
+  category         Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  department       Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  municipality     Municipality? @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
+  createdByUser    User?         @relation("ClusterCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  complaints       Complaint[]   @relation("ClusterMembers")
+
+  @@index([municipalityId])
+  @@index([departmentId, isActive])
+  @@map("complaint_clusters")
 }
 
 model Assignment {
@@ -670,4 +782,161 @@ model AiProcessingJob {
   @@index([status, scheduledAt])
   @@index([complaintId])
   @@map("ai_processing_jobs")
+}
+
+model GeoHotspotSnapshot {
+  id                  String   @id @default(uuid())
+  runKey              String   @db.VarChar(64)
+  municipalityId      String?
+  departmentId        String?
+  ward                String?  @db.VarChar(120)
+  clusterRank         Int
+  label               String   @db.VarChar(160)
+  epsMeters           Int
+  minSamples          Int
+  lookbackDays        Int      @default(30)
+  centroidLatitude    Float
+  centroidLongitude   Float
+  radiusMeters        Float
+  areaSqKm            Float    @default(0.01)
+  complaintCount      Int
+  densityPerSqKm      Float    @default(0)
+  criticalHighCount   Int      @default(0)
+  unresolvedCount     Int      @default(0)
+  dominantCategory    String?  @db.VarChar(120)
+  dominantDepartment  String?  @db.VarChar(120)
+  intensityScore      Float
+  trendDirection      String   @db.VarChar(24)
+  growthPct           Float    @default(0)
+  centroidDriftMeters Float?
+  silhouetteScore     Float?
+  daviesBouldinScore  Float?
+  algorithm           String   @default("DBSCAN_HAVERSINE") @db.VarChar(64)
+  hullPolygonJson     Json?
+  reasonsJson         Json?
+  complaintIdsJson    Json?
+  computedByUserId    String?
+  computedAt          DateTime @default(now())
+
+  @@index([runKey, clusterRank])
+  @@index([departmentId, computedAt])
+  @@index([municipalityId, computedAt])
+  @@index([ward, computedAt])
+  @@map("geo_hotspot_snapshots")
+}
+
+model ImageVisionAnalysis {
+  id                  String   @id @default(uuid())
+  complaintId         String
+  evidenceId          String?
+  imageSourceType     String   @db.VarChar(32)
+  imageUrlHash        String   @db.VarChar(64)
+  imageUrlPreview     String?  @db.VarChar(512)
+  modelName           String   @db.VarChar(120)
+  modelVersion        String   @db.VarChar(64)
+  provider            String   @db.VarChar(48)
+  status              String   @db.VarChar(40)
+  predictedClass      String?  @db.VarChar(64)
+  suggestedCategory   String?  @db.VarChar(120)
+  suggestedDepartment String?  @db.VarChar(120)
+  detectionCount      Int      @default(0)
+  topConfidence       Float?
+  imageWidth          Int?
+  imageHeight         Int?
+  sharpnessScore      Float?
+  brightnessScore     Float?
+  isBlurry            Boolean  @default(false)
+  isPoorLighting      Boolean  @default(false)
+  detectionsJson      Json?
+  qualityNotesJson    Json?
+  inferenceMs         Int?
+  analyzedByUserId    String?
+  analyzedAt          DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@index([complaintId, analyzedAt])
+  @@index([predictedClass])
+  @@index([evidenceId])
+  @@map("image_vision_analyses")
+}
+
+model InvestigationBrief {
+  id                    String    @id @default(uuid())
+  complaintId           String
+  modelVersion          String    @db.VarChar(64)
+  retrievalBackend      String    @db.VarChar(48)
+  synthesisProvider     String    @db.VarChar(48)
+  playbookKey           String    @db.VarChar(64)
+  similarCaseCount      Int       @default(0)
+  resolvedCaseCount     Int       @default(0)
+  nearbyCount           Int       @default(0)
+  inActiveHotspot       Boolean   @default(false)
+  hotspotLabel          String?   @db.VarChar(160)
+  retrievedCasesJson    Json?
+  nearbyComplaintsJson  Json?
+  possibleCausesJson    Json?
+  checklistJson         Json?
+  recommendationsJson   Json?
+  departmentContextJson Json?
+  reviewStatus          String    @default("PENDING_REVIEW") @db.VarChar(32)
+  confirmedRootCause    String?   @db.Text
+  reviewerNotes         String?   @db.Text
+  helpfulnessRating     Int?
+  reviewedByUserId      String?
+  reviewedAt            DateTime?
+  generatedByUserId     String?
+  inferenceMs           Int?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@index([complaintId, createdAt])
+  @@index([reviewStatus])
+  @@index([playbookKey])
+  @@map("investigation_briefs")
+}
+
+model CivicRiskSnapshot {
+  id                      String   @id @default(uuid())
+  runKey                  String   @db.VarChar(80)
+  municipalityId          String?
+  departmentId            String?
+  ward                    String   @db.VarChar(120)
+  category                String   @db.VarChar(120)
+  departmentName          String   @db.VarChar(120)
+  modelVersion            String   @db.VarChar(64)
+  provider                String   @db.VarChar(48)
+  riskScore               Float
+  riskLevel               String   @db.VarChar(24)
+  lookbackDays            Int
+  horizonDays             Int
+  totalComplaints         Int      @default(0)
+  recentWindowCount       Int      @default(0)
+  priorWindowCount        Int      @default(0)
+  growthRatePct           Float    @default(0)
+  unresolvedCount         Int      @default(0)
+  reopenedCount           Int      @default(0)
+  criticalHighCount       Int      @default(0)
+  recurringProximityPairs Int      @default(0)
+  inActiveHotspot         Boolean  @default(false)
+  forecastNextHorizon     Int      @default(0)
+  forecastLower           Int      @default(0)
+  forecastUpper           Int      @default(0)
+  dominantTrend           String   @db.VarChar(24)
+  confidenceLabel         String   @db.VarChar(24)
+  reasonsJson             Json?
+  factorBreakdownJson     Json?
+  weeklySeriesJson        Json?
+  disclaimer              String   @db.Text
+  computedByUserId        String?
+  computedAt              DateTime @default(now())
+
+  @@index([runKey, riskScore])
+  @@index([municipalityId, computedAt])
+  @@index([departmentId, computedAt])
+  @@index([ward, category, computedAt])
+  @@map("civic_risk_snapshots")
 }

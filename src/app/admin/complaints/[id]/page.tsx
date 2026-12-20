@@ -31,6 +31,10 @@ import { useStaffComplaintLanguage } from '@/lib/use-staff-language';
 import { OriginalLanguageBadge } from '@/components/ui/original-language-badge';
 import { BeforeAfterVerifierCard } from '@/components/complaints/before-after-verifier-card';
 import { ComplaintTranslatorCard } from '@/components/complaints/complaint-translator-card';
+import { ExplainableAiCard } from '@/components/complaints/explainable-ai-card';
+import { DuplicateReviewCard } from '@/components/complaints/duplicate-review-card';
+import { VisionAnalysisCard } from '@/components/complaints/vision-analysis-card';
+import { InvestigationAssistantCard } from '@/components/complaints/investigation-assistant-card';
 
 interface Department {
   id: string;
@@ -327,43 +331,32 @@ export default function AdminComplaintDetailPage() {
               </CardContent>
             </Card>
 
-            {/* AI Diagnostics Card */}
-            {complaint.aiPrediction && (
-              <AICard
-                title="AI Triage & Classification Analysis"
-                subtitle="Automated LLM Categorization & Priority Recommendation"
-                badgeText={complaint.aiPrediction.confidenceScore ? `${(complaint.aiPrediction.confidenceScore * 100).toFixed(0)}% Confidence` : 'AI Analyzed'}
-                variant="subtle"
-              >
-                <div className="space-y-4 text-xs">
-                  <div className="grid grid-cols-2 gap-4 p-3 bg-white rounded-lg border border-indigo-100">
-                    <div>
-                      <span className="text-slate-500 block font-medium mb-0.5">Suggested Department</span>
-                      <span className="font-bold text-indigo-950 text-sm">
-                        {complaint.aiPrediction.suggestedDepartment?.name || 'Unmapped'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block font-medium mb-0.5">Suggested Category</span>
-                      <span className="font-bold text-indigo-950 text-sm">
-                        {complaint.aiPrediction.suggestedCategory?.name || 'Uncategorized'}
-                      </span>
-                    </div>
-                  </div>
+            {/* Explainable AI Diagnostics & History Card */}
+            <ExplainableAiCard
+              complaintId={complaint.id}
+              aiPrediction={complaint.aiPrediction}
+              complaintLanguage={complaint.language}
+              canReanalyze
+              onUpdated={fetchDetail}
+              title="Explainable AI Triage & Classification"
+            />
 
-                  {complaint.aiPrediction.rawResponse && (
-                    <div className="space-y-1.5">
-                      <span className="text-slate-600 font-semibold block">
-                        Raw Intelligence Output & Reason Code:
-                      </span>
-                      <pre className="p-3 bg-slate-900 text-indigo-200 rounded-lg text-[11px] font-mono overflow-x-auto border border-slate-800 max-h-48">
-                        {JSON.stringify(complaint.aiPrediction.rawResponse, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              </AICard>
-            )}
+            {/* Module 2: Semantic Duplicate & Cluster Review */}
+            <DuplicateReviewCard
+              complaintId={complaint.id}
+              canReview
+              detailBasePath="/admin/complaints"
+              onUpdated={fetchDetail}
+            />
+
+            {/* Module 4: Computer Vision Hazard & Quality Analysis */}
+            <VisionAnalysisCard complaintId={complaint.id} canAnalyze />
+
+            {/* Module 5: AI Investigation & Decision Support Assistant */}
+            <InvestigationAssistantCard
+              complaintId={complaint.id}
+              detailBasePath="/admin/complaints"
+            />
 
             {/* Evidence Progression Timeline Component */}
             <Card className="border border-slate-200 shadow-xs bg-white rounded-xl">

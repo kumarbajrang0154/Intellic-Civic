@@ -5,6 +5,7 @@ import {
   verifyBeforeAfterPhotosWithAi,
   type BeforeAfterVerificationResult,
 } from '@/services/ai-provider';
+import { verifyBeforeAfterViaPythonCv } from '@/services/vision-intelligence-service';
 
 export const beforeAfterVerifyRequestSchema = z.object({
   beforeEvidenceId: z.string().min(1).max(120).optional(),
@@ -27,7 +28,21 @@ export interface BeforeAfterVerificationResponse {
   beforeImageUrl: string;
   afterImageUrl: string;
   beforeSource: 'EVIDENCE_BEFORE' | 'INTAKE_IMAGE';
-  verification: BeforeAfterVerificationResult;
+  verification: Omit<BeforeAfterVerificationResult, 'provider'> & {
+    provider: 'gemini' | 'heuristic' | 'python-yolo-opencv';
+    modelVersion?: string;
+    inferenceMs?: number;
+    cvMetrics?: {
+      ssim: number;
+      histogramCorrelation: number;
+      pixelChangeRatio: number;
+      sameImageDetected: boolean;
+      beforeDetectionCount: number;
+      afterDetectionCount: number;
+      beforeDetections?: unknown[];
+      afterDetections?: unknown[];
+    };
+  };
 }
 
 export class BeforeAfterVerificationError extends Error {
@@ -72,14 +87,13 @@ export async function verifyComplaintBeforeAfterPhotos(
       descriptionEn: true,
       departmentId: true,
       municipalityId: true,
-      assignedOfficerId: true,
       category: { select: { name: true } },
-      images: { select: { id: true, imageUrl: true }, orderBy: { createdAt: 'asc' }, take: 1 },
+      images: { select: { id: true, imageUrl: true }, orderBy: { uploadedAt: 'asc' }, take: 1 },
       evidence: {
-        select: { id: true, stage: true, imageUrl: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
+        select: { id: true, stage: true, imageUrl: true, uploadedAt: true },
+        orderBy: { uploadedAt: 'asc' },
       },
-      assignment: { select: { officerId: true } },
+      assignment: { select: { departmentOfficerId: true } },
       aiPrediction: { select: { id: true, rawResponse: true } },
     },
   });
@@ -99,8 +113,11 @@ export async function verifyComplaintBeforeAfterPhotos(
     throw new BeforeAfterVerificationError('Forbidden: Cross-municipality complaint access denied.', 403);
   }
 
-  if (actor.role === 'OFFICER') {
-    const officerId = complaint.assignment?.officerId ?? complaint.assignedOfficerId;
+  if (actor.role === 'DEPARTMENT_OFFICER' || actor.role === 'OFFICER') {
+    const officerId =
+      complaint.assignment?.departmentOfficerId ??
+      complaint.assignment?.officerId ??
+      complaint.assignedOfficerId;
     const assignedToActor = officerId === actor.id;
     const sameDept = actor.departmentId && complaint.departmentId === actor.departmentId;
     if (!assignedToActor && !sameDept) {
@@ -136,13 +153,35 @@ export async function verifyComplaintBeforeAfterPhotos(
     );
   }
 
-  const verification = await verifier({
-    beforeImageUrl,
-    afterImageUrl: afterEvidence.imageUrl,
-    complaintTitle: complaint.titleEn || complaint.title,
-    complaintDescription: complaint.descriptionEn || complaint.description,
-    categoryName: complaint.category?.name || 'Civic Issue',
-  });
+  let verification: BeforeAfterVerificationResponse['verification'];
+  const pythonCvCheck = options?.verifier
+    ? null
+    : await verifyBeforeAfterViaPythonCv(beforeImageUrl, afterEvidence.imageUrl);
+
+  if (pythonCvCheck && pythonCvCheck.ok) {
+    verification = {
+      workVerified: Boolean(pythonCvCheck.workVerified),
+      issueResolved: Boolean(pythonCvCheck.issueResolved),
+      sameLocationLikelihood: pythonCvCheck.sameLocationLikelihood ?? 0.7,
+      confidence: pythonCvCheck.confidence ?? 0.75,
+      summary:
+        pythonCvCheck.summary ||
+        'OpenCV SSIM and YOLOv8n hazard comparison completed across BEFORE and AFTER evidence photos.',
+      provider: 'python-yolo-opencv',
+      fallbackTriggered: false,
+      modelVersion: pythonCvCheck.modelVersion,
+      inferenceMs: pythonCvCheck.inferenceMs,
+      cvMetrics: pythonCvCheck.metrics,
+    };
+  } else {
+    verification = await verifier({
+      beforeImageUrl,
+      afterImageUrl: afterEvidence.imageUrl,
+      complaintTitle: complaint.titleEn || complaint.title,
+      complaintDescription: complaint.descriptionEn || complaint.description,
+      categoryName: complaint.category?.name || 'Civic Issue',
+    });
+  }
 
   if (complaint.aiPrediction?.id) {
     const prevRaw =

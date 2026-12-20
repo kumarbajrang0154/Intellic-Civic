@@ -31,6 +31,7 @@ import { Select } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PhotoUpload } from '@/components/ui/photo-upload';
+import { CitizenPhotoVisionAssist } from '@/components/complaints/vision-analysis-card';
 import { AppShell } from '@/components/shared/app-shell';
 import { LocationPicker } from '@/components/location-picker';
 import { compressPhoto, saveDraft, registerBackgroundSync, syncDrafts } from '@/lib/offline-queue';
@@ -58,6 +59,10 @@ interface PotentialDuplicate {
   description: string;
   address?: string;
   similarityScore: number;
+  distanceMeters?: number | null;
+  reasons?: string[];
+  clusterId?: string | null;
+  clusterCode?: string | null;
   createdAt: string;
 }
 
@@ -665,7 +670,7 @@ export default function NewComplaintPage() {
     }
   };
 
-  const executeFinalSubmit = async () => {
+  const executeFinalSubmit = async (linkOverride?: { relatedComplaintId?: string; clusterId?: string | null }) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       await saveOfflineDraft();
       return;
@@ -688,6 +693,8 @@ export default function NewComplaintPage() {
         isVoiceInput: usedVoiceInput || Boolean(fullTranscriptRef.current || finalTextRef.current),
         voiceTranscript: fullTranscriptRef.current || finalTextRef.current || undefined,
         language: voiceLang ? voiceLang.slice(0, 2) : undefined,
+        ...(linkOverride?.relatedComplaintId ? { relatedComplaintId: linkOverride.relatedComplaintId } : {}),
+        ...(linkOverride?.clusterId ? { linkToClusterId: linkOverride.clusterId } : {}),
       };
 
       if (categoryId) {
@@ -793,6 +800,7 @@ export default function NewComplaintPage() {
           body: JSON.stringify({
             title: title.trim(),
             description: description.trim(),
+            categoryId: categoryId || undefined,
             latitude,
             longitude,
           }),
@@ -1006,20 +1014,50 @@ export default function NewComplaintPage() {
                   className="p-3 bg-white border border-amber-200 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-bold text-ic-blue">#{dup.ticketId}</span>
                       <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-200">
                         {Math.round(dup.similarityScore * 100)}% Match
                       </span>
+                      {typeof dup.distanceMeters === 'number' && (
+                        <span className="bg-emerald-50 text-emerald-700 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-200">
+                          {dup.distanceMeters < 1000
+                            ? `${Math.round(dup.distanceMeters)}m away`
+                            : `${(dup.distanceMeters / 1000).toFixed(1)}km away`}
+                        </span>
+                      )}
+                      {dup.clusterCode && (
+                        <span className="bg-indigo-50 text-indigo-700 text-[10px] font-mono px-2 py-0.5 rounded border border-indigo-200">
+                          Cluster {dup.clusterCode}
+                        </span>
+                      )}
                     </div>
                     <div className="font-semibold text-slate-900 truncate">{dup.title}</div>
                     {dup.address && <div className="text-slate-500 truncate">{dup.address}</div>}
+                    {dup.reasons && dup.reasons.length > 0 && (
+                      <div className="text-[11px] text-emerald-700 truncate">{dup.reasons.slice(0, 2).join(' · ')}</div>
+                    )}
                   </div>
-                  <Link href={`/citizen/complaints/${dup.id}`} target="_blank">
-                    <Button variant="outline" size="sm" className="text-xs gap-1 shrink-0 border-slate-200">
-                      View Ticket <ExternalLink className="h-3 w-3" />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setBypassDuplicateCheck(true);
+                        setDuplicateWarning(null);
+                        executeFinalSubmit({ relatedComplaintId: dup.id, clusterId: dup.clusterId });
+                      }}
+                      className="text-xs border-indigo-300 text-indigo-800 hover:bg-indigo-50"
+                    >
+                      Submit &amp; Link
                     </Button>
-                  </Link>
+                    <Link href={`/citizen/complaints/${dup.id}`} target="_blank">
+                      <Button variant="outline" size="sm" className="text-xs gap-1 shrink-0 border-slate-200">
+                        View <ExternalLink className="h-3 w-3" />
+                      </Button>
+                    </Link>
+                  </div>
                 </div>
               ))}
 
@@ -1388,6 +1426,16 @@ export default function NewComplaintPage() {
                   value={evidenceUrls}
                   onChange={setEvidenceUrls}
                   maxFiles={5}
+                />
+                <CitizenPhotoVisionAssist
+                  imageUrl={evidenceUrls[0] || null}
+                  complaintHint={description || title}
+                  categories={categories}
+                  selectedCategoryId={categoryId}
+                  onApplySuggestedCategory={(suggestedId) => {
+                    setCategoryId(suggestedId);
+                    toast.success('Applied visual issue category suggestion.');
+                  }}
                 />
                 {errors.photos && <p className="text-xs text-rose-600">{errors.photos}</p>}
               </div>

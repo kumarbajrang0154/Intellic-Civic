@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { AlertTriangle, RefreshCw, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PredictiveAnalyticsReport, SurgeRiskLevel } from '@/services/predictive-analytics-service';
@@ -64,6 +65,12 @@ export function PredictiveAnalyticsCard() {
               Next {h}d
             </Button>
           ))}
+          <Link
+            href="/admin/analytics/risk"
+            className="inline-flex h-8 items-center rounded-md border border-[#3468A1]/40 bg-[#F9F8F6] px-2.5 text-xs font-semibold text-[#3468A1] hover:bg-[#3468A1]/10 transition-colors"
+          >
+            Full Risk Intelligence →
+          </Link>
           <Button
             type="button"
             variant="outline"

@@ -1,0 +1,25 @@
+{
+  "evaluatedAt": "2026-12-20T06:23:30.556734+00:00",
+  "modelVersion": "m5-rag-investigation-v1.0",
+  "retrievalBackend": "python-rag-minilm",
+  "isSyntheticBenchmark": true,
+  "datasetName": "IntelliCivic Synthetic Historical Investigation Benchmark (v1.0)",
+  "datasetNote": "Synthetic 18-case corpus & 6 bilingual/paraphrased investigation queries for offline retrieval evaluation. Qualitative Human Reviewer Assessment (helpfulnessRating 1..5) is collected in production via officer feedback.",
+  "corpusSize": 18,
+  "queryCount": 6,
+  "peakRssMb": 546.33,
+  "baselineRawJaccard": {
+    "precisionAt3": 0.6667,
+    "recallAt3": 0.6667,
+    "mrr": 0.9167
+  },
+  "module5SemanticRag": {
+    "precisionAt3": 0.8889,
+    "recallAt3": 0.8889,
+    "mrr": 1.0,
+    "playbookAccuracy": 1.0,
+    "groundingRate": 1.0,
+    "meanLatencyMs": 14.3,
+    "p50LatencyMs": 15.52
+  }
+}

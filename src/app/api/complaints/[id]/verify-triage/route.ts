@@ -14,7 +14,7 @@ export async function POST(
 
     const { id } = params;
     const body = await request.json().catch(() => ({}));
-    const { departmentId, categoryId, priority, notes } = body;
+    const { departmentId, categoryId, priority, notes, overrideReason } = body;
 
     const existingComplaint = await (await import('@/lib/prisma')).default.complaint.findUnique({
       where: { id },
@@ -53,7 +53,9 @@ export async function POST(
       categoryId,
       priority,
       verifiedByUserId: auth.user.id,
+      verifiedByUserName: auth.user.name,
       notes,
+      overrideReason,
     });
 
     if (!result.ok) {

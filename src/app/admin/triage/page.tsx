@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Building2, Check, RefreshCw } from 'lucide-react';
+import { Building2, Check, Globe, RefreshCw, Sparkles } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { PriorityBadge } from '@/components/admin/priority-badge';
 import { getStaffComplaintText } from '@/lib/complaint-language';
 import { useStaffComplaintLanguage } from '@/lib/use-staff-language';
 import { OriginalLanguageBadge } from '@/components/ui/original-language-badge';
@@ -25,14 +27,25 @@ interface Complaint {
   titleEn?: string | null;
   descriptionEn?: string | null;
   status: string;
+  priority?: string | null;
   createdAt: string;
   category?: { name: string };
   aiPrediction?: {
-    suggestedDepartmentId?: string;
-    suggestedDepartment?: { name: string };
-    confidenceScore?: number;
+    suggestedCategory?: { id?: string; name: string } | null;
+    suggestedDepartmentId?: string | null;
+    suggestedDepartment?: { id?: string; name: string } | null;
+    suggestedPriority?: string | null;
+    confidenceScore?: number | null;
     isRejected?: boolean;
-  };
+    suggestedSummary?: string | null;
+    detectedLanguage?: string | null;
+    overrideReason?: string | null;
+    explanationJson?: {
+      reasoning?: string;
+      categoryFactors?: Array<{ token: string; impact: number; direction: string }>;
+    } | null;
+    rawResponse?: Record<string, any>;
+  } | null;
 }
 
 export default function AdminTriagePage() {
@@ -42,6 +55,7 @@ export default function AdminTriagePage() {
   const [loading, setLoading] = useState(true);
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [selectedDepts, setSelectedDepts] = useState<Record<string, string>>({});
+  const [overrideReasons, setOverrideReasons] = useState<Record<string, string>>({});
   const [user, setUser] = useState({ name: 'Super Admin', role: 'SUPER_ADMIN' });
 
   useEffect(() => {
@@ -66,7 +80,17 @@ export default function AdminTriagePage() {
 
       if (cmpRes.ok) {
         const cmpData = await cmpRes.json();
-        setComplaints(cmpData.data || []);
+        const items: Complaint[] = cmpData.data || [];
+        setComplaints(items);
+
+        // Pre-populate dropdown with AI recommendation when available and not rejected
+        const initialSel: Record<string, string> = {};
+        items.forEach((c) => {
+          if (c.aiPrediction?.suggestedDepartmentId && !c.aiPrediction.isRejected) {
+            initialSel[c.id] = c.aiPrediction.suggestedDepartmentId;
+          }
+        });
+        setSelectedDepts((prev) => ({ ...initialSel, ...prev }));
       }
       if (deptRes.ok) {
         const deptData = await deptRes.json();
@@ -83,12 +107,16 @@ export default function AdminTriagePage() {
     const deptId = selectedDepts[complaintId];
     if (!deptId) return;
 
+    const note = overrideReasons[complaintId]?.trim();
     setAssigningId(complaintId);
     try {
       const res = await fetch(`/api/complaints/${complaintId}/assign`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ departmentId: deptId }),
+        body: JSON.stringify({
+          departmentId: deptId,
+          ...(note ? { notes: note } : {}),
+        }),
       });
 
       if (res.ok) {
@@ -102,7 +130,7 @@ export default function AdminTriagePage() {
   }
 
   return (
-    <AppShell user={{ name: 'Super Admin', role: 'ADMIN' }}>
+    <AppShell user={{ name: user.name, role: user.role as any }}>
       <div className="space-y-6 p-6 max-w-7xl mx-auto">
         <div className="flex justify-between items-center">
           <div>
@@ -110,7 +138,7 @@ export default function AdminTriagePage() {
               Admin Triage Queue
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Unassigned issues requiring Super Admin manual department allocation
+              Review AI triage predictions, inspect explanations, and confirm or override department allocation
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={fetchData} disabled={loading}>
@@ -133,20 +161,36 @@ export default function AdminTriagePage() {
           <div className="grid grid-cols-1 gap-4">
             {complaints.map((c) => {
               const selectedDept = selectedDepts[c.id] || '';
+              const ai = c.aiPrediction;
               const { displayTitle, displayDescription, isTitleFallback, isDescFallback } = getStaffComplaintText(c, staffLanguage);
+              const summary = ai?.suggestedSummary || ai?.rawResponse?.summary;
+              const reasoning =
+                ai?.explanationJson?.reasoning ||
+                ai?.rawResponse?.explanation?.reasoning ||
+                ai?.rawResponse?.aiRouting?.reasoning;
+              const factors = ai?.explanationJson?.categoryFactors || [];
+              const langCode = ai?.detectedLanguage || c.language || 'en';
+              const isOverriding = Boolean(
+                selectedDept && ai?.suggestedDepartmentId && selectedDept !== ai.suggestedDepartmentId,
+              );
+
               return (
                 <Card key={c.id} className="border shadow-sm bg-white">
                   <CardHeader className="pb-3">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
                             {c.ticketId}
                           </span>
                           <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
                             Needs Triage
                           </span>
-                          {c.aiPrediction?.isRejected && (
+                          {ai?.suggestedPriority && <PriorityBadge priority={ai.suggestedPriority} />}
+                          <span className="inline-flex items-center gap-1 text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                            <Globe className="w-3 h-3" /> {langCode.toUpperCase()}
+                          </span>
+                          {ai?.isRejected && (
                             <span className="text-xs bg-rose-100 text-rose-800 px-2 py-0.5 rounded-full font-medium">
                               Dept Rejected
                             </span>
@@ -170,27 +214,66 @@ export default function AdminTriagePage() {
                       {isDescFallback && <OriginalLanguageBadge className="ml-1.5" />}
                     </p>
 
-                    {/* AI Prediction Context */}
-                    {c.aiPrediction && (
-                      <div className="p-3 bg-slate-50 border rounded-md text-xs space-y-1">
-                        <div className="font-semibold text-slate-700">AI Context:</div>
-                        <div className="text-slate-600">
-                          Suggested Dept:{' '}
-                          <span className="font-medium text-slate-900">
-                            {c.aiPrediction.suggestedDepartment?.name || 'Unmapped'}
-                          </span>
-                          {c.aiPrediction.confidenceScore && (
-                            <span className="ml-2 text-slate-500">
-                              (Confidence: {(c.aiPrediction.confidenceScore * 100).toFixed(0)}%)
+                    {ai ? (
+                      <div className="p-3 bg-slate-50 border rounded-md text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-semibold text-slate-700 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Explainable AI Assessment</span>
+                          </div>
+                          {typeof ai.confidenceScore === 'number' && (
+                            <span className="font-semibold text-indigo-700">
+                              Confidence: {Math.round(ai.confidenceScore * 100)}%
                             </span>
                           )}
                         </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600">
+                          <div>
+                            Suggested Category:{' '}
+                            <span className="font-medium text-slate-900">
+                              {ai.suggestedCategory?.name || 'Uncategorized'}
+                            </span>
+                          </div>
+                          <div>
+                            Suggested Dept:{' '}
+                            <span className="font-medium text-slate-900">
+                              {ai.suggestedDepartment?.name || 'Unmapped'}
+                            </span>
+                          </div>
+                        </div>
+                        {summary && (
+                          <div className="text-slate-700 bg-white border border-slate-200 rounded p-2">
+                            <span className="font-semibold">Summary: </span>
+                            {summary}
+                          </div>
+                        )}
+                        {reasoning && <p className="text-slate-600 italic">{reasoning}</p>}
+                        {factors.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {factors.slice(0, 5).map((f, idx) => (
+                              <span
+                                key={`${f.token}-${idx}`}
+                                className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                                  f.direction === 'supports'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-white text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {f.token} ({f.impact >= 0 ? '+' : ''}
+                                {f.impact.toFixed(2)})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="p-2.5 bg-slate-50 border rounded-md text-xs text-slate-500">
+                        No automated AI prediction attached to this complaint yet.
                       </div>
                     )}
 
-                    {/* Manual Assign Action Bar */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 border-t">
-                      <div className="flex-1 min-w-[220px]">
+                      <div className="flex-1 min-w-[200px]">
                         <Select
                           value={selectedDept}
                           onChange={(e) =>
@@ -205,13 +288,26 @@ export default function AdminTriagePage() {
                           ))}
                         </Select>
                       </div>
+                      <div className="flex-1 min-w-[180px]">
+                        <Input
+                          placeholder={isOverriding ? 'Reason for overriding AI suggestion...' : 'Optional triage note...'}
+                          value={overrideReasons[c.id] || ''}
+                          onChange={(e) =>
+                            setOverrideReasons((prev) => ({ ...prev, [c.id]: e.target.value }))
+                          }
+                        />
+                      </div>
                       <Button
                         className="bg-blue-600 hover:bg-blue-700 text-white"
                         disabled={!selectedDept || assigningId === c.id}
                         onClick={() => handleManualAssign(c.id)}
                       >
                         <Building2 className="w-4 h-4 mr-2" />
-                        {assigningId === c.id ? 'Assigning...' : 'Assign Department'}
+                        {assigningId === c.id
+                          ? 'Assigning...'
+                          : isOverriding
+                          ? 'Override & Assign'
+                          : 'Assign Department'}
                       </Button>
                     </div>
                   </CardContent>

@@ -1,0 +1,82 @@
+{
+  "evaluatedAt": "2026-12-20T06:08:11.641486+00:00",
+  "modelVersion": "cv-yolov8n-opencv-v1.0",
+  "architecture": "YOLOv8n (transfer-learned from yolov8n.pt, imgsz=256, 3 classes) + OpenCV Quality/SSIM Diagnostics",
+  "isSyntheticBenchmark": true,
+  "datasetName": "IntelliCivic Synthetic Urban Hazard Detection Benchmark (v1.0)",
+  "datasetNote": "Evaluated on 48 held-out domain-randomized synthetic urban images across 3 scoped civic classes (pothole, garbage_accumulation, infrastructure_damage) plus 12 hard-negative clean/puddle/manhole scenes. Not trained for interior plumbing, electrical wires, or unrelated categories.",
+  "supportedClasses": [
+    "pothole",
+    "garbage_accumulation",
+    "infrastructure_damage"
+  ],
+  "trainSeconds": 275.97,
+  "weightsSizeMb": 6.16,
+  "peakRssMb": 1293.09,
+  "splitDistribution": {
+    "train": {
+      "pothole": 36,
+      "garbage_accumulation": 36,
+      "infrastructure_damage": 36,
+      "negative": 36
+    },
+    "val": {
+      "pothole": 12,
+      "garbage_accumulation": 12,
+      "infrastructure_damage": 12,
+      "negative": 12
+    }
+  },
+  "confidenceThreshold": 0.28,
+  "ultralyticsValMetrics": {
+    "precision": 0.994,
+    "recall": 0.96,
+    "mAP50": 0.9974,
+    "mAP50_95": 0.8632
+  },
+  "operatingPointMetrics": {
+    "boxPrecision": 1.0,
+    "boxRecall": 0.9556,
+    "totalTruePositives": 43,
+    "totalFalsePositives": 0,
+    "totalFalseNegatives": 2,
+    "hardNegativeImages": 12,
+    "hardNegativeFalsePositiveImages": 0,
+    "hardNegativeFalsePositiveRate": 0.0,
+    "imageClassificationAccuracy": 0.9792
+  },
+  "perClassMetrics": {
+    "pothole": {
+      "tp": 13,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "ap50": 1.0
+    },
+    "garbage_accumulation": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 2,
+      "precision": 1.0,
+      "recall": 0.875,
+      "f1": 0.9333,
+      "ap50": 0.9923
+    },
+    "infrastructure_damage": {
+      "tp": 16,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "ap50": 1.0
+    }
+  },
+  "latencyMs": {
+    "meanMs": 98.56,
+    "p50Ms": 76.48,
+    "p95Ms": 206.87
+  }
+}

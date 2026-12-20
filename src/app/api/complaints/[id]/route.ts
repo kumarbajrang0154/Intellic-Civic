@@ -51,6 +51,7 @@ export async function GET(
           citizenId: undefined,
           citizenName: 'Verified Citizen',
           citizenMobile: undefined,
+          citizen: undefined,
         });
       }
       return NextResponse.json({

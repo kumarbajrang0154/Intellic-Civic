@@ -1,0 +1,659 @@
+{
+  "modelVersion": "m1-sklearn-tfidf-v1.0.0",
+  "generatedAt": "2026-12-16T15:10:15.564761+00:00",
+  "datasetDisclosure": {
+    "source": "Synthetic & domain-authored multilingual benchmark (ml-service/data/civic_dataset.py)",
+    "isSynthetic": true,
+    "totalSamples": 223,
+    "trainSamples": 178,
+    "testSamples": 45,
+    "externalChallengeCases": 5,
+    "styleCounts": {
+      "en": 99,
+      "hi_devanagari": 32,
+      "hinglish": 58,
+      "ta": 26,
+      "tanglish": 8
+    },
+    "categoryCounts": {
+      "Electricity & Streetlights": 38,
+      "Health & Public Sanitation": 36,
+      "Roads & Infrastructure": 38,
+      "Sanitation & Solid Waste": 37,
+      "Urban Planning & Encroachment": 36,
+      "Water Supply & Sanitation": 38
+    },
+    "priorityCounts": {
+      "LOW": 37,
+      "MEDIUM": 41,
+      "HIGH": 94,
+      "CRITICAL": 51
+    }
+  },
+  "selectedModels": {
+    "categoryClassifier": "TF-IDF (Word+Char) + LogisticRegression",
+    "priorityClassifier": "TF-IDF (Word+Char) + LogisticRegression (ML only) + Deterministic Hazard Rules",
+    "artifactSizeKb": 722.28,
+    "processRssMb": 213.52,
+    "shapLinearParityMaxAbsDiff": 0.0
+  },
+  "categoryModelComparison": [
+    {
+      "modelName": "TF-IDF (Word+Char) + LogisticRegression",
+      "trainTimeMs": 1217.62,
+      "cv5MacroF1Mean": 0.832,
+      "cv5MacroF1Std": 0.0609,
+      "testAccuracy": 0.8222,
+      "macroPrecision": 0.8435,
+      "macroRecall": 0.8244,
+      "macroF1": 0.8223,
+      "weightedPrecision": 0.8436,
+      "weightedRecall": 0.8222,
+      "weightedF1": 0.8214,
+      "p50InferenceMs": 1.387,
+      "p95InferenceMs": 8.041,
+      "labels": [
+        "Electricity & Streetlights",
+        "Health & Public Sanitation",
+        "Roads & Infrastructure",
+        "Sanitation & Solid Waste",
+        "Urban Planning & Encroachment",
+        "Water Supply & Sanitation"
+      ],
+      "confusionMatrix": [
+        [
+          7,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          5,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          5,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          7
+        ]
+      ],
+      "perClass": {
+        "Electricity & Streetlights": {
+          "precision": 0.7,
+          "recall": 0.875,
+          "f1": 0.7778,
+          "support": 8
+        },
+        "Health & Public Sanitation": {
+          "precision": 1.0,
+          "recall": 0.7143,
+          "f1": 0.8333,
+          "support": 7
+        },
+        "Roads & Infrastructure": {
+          "precision": 0.8333,
+          "recall": 0.625,
+          "f1": 0.7143,
+          "support": 8
+        },
+        "Sanitation & Solid Waste": {
+          "precision": 0.75,
+          "recall": 0.8571,
+          "f1": 0.8,
+          "support": 7
+        },
+        "Urban Planning & Encroachment": {
+          "precision": 0.7778,
+          "recall": 1.0,
+          "f1": 0.875,
+          "support": 7
+        },
+        "Water Supply & Sanitation": {
+          "precision": 1.0,
+          "recall": 0.875,
+          "f1": 0.9333,
+          "support": 8
+        }
+      }
+    },
+    {
+      "modelName": "TF-IDF (Word+Char) + Calibrated LinearSVC",
+      "trainTimeMs": 54.84,
+      "cv5MacroF1Mean": 0.8344,
+      "cv5MacroF1Std": 0.0442,
+      "testAccuracy": 0.8222,
+      "macroPrecision": 0.8607,
+      "macroRecall": 0.8214,
+      "macroF1": 0.8181,
+      "weightedPrecision": 0.8619,
+      "weightedRecall": 0.8222,
+      "weightedF1": 0.8192,
+      "p50InferenceMs": 3.667,
+      "p95InferenceMs": 4.857,
+      "labels": [
+        "Electricity & Streetlights",
+        "Health & Public Sanitation",
+        "Roads & Infrastructure",
+        "Sanitation & Solid Waste",
+        "Urban Planning & Encroachment",
+        "Water Supply & Sanitation"
+      ],
+      "confusionMatrix": [
+        [
+          7,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          4,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          5,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          8
+        ]
+      ],
+      "perClass": {
+        "Electricity & Streetlights": {
+          "precision": 0.6364,
+          "recall": 0.875,
+          "f1": 0.7368,
+          "support": 8
+        },
+        "Health & Public Sanitation": {
+          "precision": 1.0,
+          "recall": 0.5714,
+          "f1": 0.7273,
+          "support": 7
+        },
+        "Roads & Infrastructure": {
+          "precision": 1.0,
+          "recall": 0.625,
+          "f1": 0.7692,
+          "support": 8
+        },
+        "Sanitation & Solid Waste": {
+          "precision": 0.75,
+          "recall": 0.8571,
+          "f1": 0.8,
+          "support": 7
+        },
+        "Urban Planning & Encroachment": {
+          "precision": 0.7778,
+          "recall": 1.0,
+          "f1": 0.875,
+          "support": 7
+        },
+        "Water Supply & Sanitation": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 8
+        }
+      }
+    },
+    {
+      "modelName": "TF-IDF (Word+Char) + Calibrated ComplementNB",
+      "trainTimeMs": 45.05,
+      "cv5MacroF1Mean": 0.8418,
+      "cv5MacroF1Std": 0.0669,
+      "testAccuracy": 0.8,
+      "macroPrecision": 0.8236,
+      "macroRecall": 0.8036,
+      "macroF1": 0.7944,
+      "weightedPrecision": 0.8213,
+      "weightedRecall": 0.8,
+      "weightedF1": 0.7922,
+      "p50InferenceMs": 4.939,
+      "p95InferenceMs": 10.482,
+      "labels": [
+        "Electricity & Streetlights",
+        "Health & Public Sanitation",
+        "Roads & Infrastructure",
+        "Sanitation & Solid Waste",
+        "Urban Planning & Encroachment",
+        "Water Supply & Sanitation"
+      ],
+      "confusionMatrix": [
+        [
+          7,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          1,
+          4,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          7,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          0,
+          7
+        ]
+      ],
+      "perClass": {
+        "Electricity & Streetlights": {
+          "precision": 0.7,
+          "recall": 0.875,
+          "f1": 0.7778,
+          "support": 8
+        },
+        "Health & Public Sanitation": {
+          "precision": 1.0,
+          "recall": 0.5714,
+          "f1": 0.7273,
+          "support": 7
+        },
+        "Roads & Infrastructure": {
+          "precision": 0.6667,
+          "recall": 0.5,
+          "f1": 0.5714,
+          "support": 8
+        },
+        "Sanitation & Solid Waste": {
+          "precision": 0.7,
+          "recall": 1.0,
+          "f1": 0.8235,
+          "support": 7
+        },
+        "Urban Planning & Encroachment": {
+          "precision": 0.875,
+          "recall": 1.0,
+          "f1": 0.9333,
+          "support": 7
+        },
+        "Water Supply & Sanitation": {
+          "precision": 1.0,
+          "recall": 0.875,
+          "f1": 0.9333,
+          "support": 8
+        }
+      }
+    }
+  ],
+  "priorityModelComparison": [
+    {
+      "modelName": "TF-IDF (Word+Char) + LogisticRegression (ML only)",
+      "trainTimeMs": 1846.64,
+      "cv5MacroF1Mean": 0.5409,
+      "cv5MacroF1Std": 0.0222,
+      "testAccuracy": 0.5556,
+      "macroPrecision": 0.4935,
+      "macroRecall": 0.5451,
+      "macroF1": 0.5121,
+      "weightedPrecision": 0.5305,
+      "weightedRecall": 0.5556,
+      "weightedF1": 0.5391,
+      "p50InferenceMs": 1.436,
+      "p95InferenceMs": 5.081,
+      "labels": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "confusionMatrix": [
+        [
+          4,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          4,
+          2
+        ],
+        [
+          2,
+          3,
+          13,
+          3
+        ],
+        [
+          0,
+          0,
+          4,
+          7
+        ]
+      ],
+      "perClass": {
+        "LOW": {
+          "precision": 0.5714,
+          "recall": 0.8,
+          "f1": 0.6667,
+          "support": 5
+        },
+        "MEDIUM": {
+          "precision": 0.2,
+          "recall": 0.125,
+          "f1": 0.1538,
+          "support": 8
+        },
+        "HIGH": {
+          "precision": 0.619,
+          "recall": 0.619,
+          "f1": 0.619,
+          "support": 21
+        },
+        "CRITICAL": {
+          "precision": 0.5833,
+          "recall": 0.6364,
+          "f1": 0.6087,
+          "support": 11
+        }
+      }
+    },
+    {
+      "modelName": "TF-IDF (Word+Char) + Calibrated LinearSVC (ML only)",
+      "trainTimeMs": 38.67,
+      "cv5MacroF1Mean": 0.458,
+      "cv5MacroF1Std": 0.0758,
+      "testAccuracy": 0.5556,
+      "macroPrecision": 0.4535,
+      "macroRecall": 0.5258,
+      "macroF1": 0.4867,
+      "weightedPrecision": 0.4898,
+      "weightedRecall": 0.5556,
+      "weightedF1": 0.5204,
+      "p50InferenceMs": 3.454,
+      "p95InferenceMs": 4.764,
+      "labels": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "confusionMatrix": [
+        [
+          4,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          5,
+          2
+        ],
+        [
+          1,
+          2,
+          14,
+          4
+        ],
+        [
+          0,
+          0,
+          4,
+          7
+        ]
+      ],
+      "perClass": {
+        "LOW": {
+          "precision": 0.6667,
+          "recall": 0.8,
+          "f1": 0.7273,
+          "support": 5
+        },
+        "MEDIUM": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 8
+        },
+        "HIGH": {
+          "precision": 0.6087,
+          "recall": 0.6667,
+          "f1": 0.6364,
+          "support": 21
+        },
+        "CRITICAL": {
+          "precision": 0.5385,
+          "recall": 0.6364,
+          "f1": 0.5833,
+          "support": 11
+        }
+      }
+    }
+  ],
+  "hybridPriorityEvaluation": {
+    "modelName": "TF-IDF (Word+Char) + LogisticRegression (ML only) + Deterministic Priority Signals",
+    "testAccuracy": 0.5556,
+    "macroPrecision": 0.4515,
+    "macroRecall": 0.5366,
+    "macroF1": 0.4881,
+    "labels": [
+      "LOW",
+      "MEDIUM",
+      "HIGH",
+      "CRITICAL"
+    ],
+    "confusionMatrix": [
+      [
+        4,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        5,
+        2
+      ],
+      [
+        2,
+        3,
+        13,
+        3
+      ],
+      [
+        0,
+        0,
+        3,
+        8
+      ]
+    ]
+  },
+  "challengeHoldoutEvaluation": [
+    {
+      "title": "Road Pothole Near School",
+      "description": "School ke paas road par bahut bada pothole hai aur baarish ke time paani bhar jata hai.",
+      "expectedCategory": "Roads & Infrastructure",
+      "predictedCategory": "Roads & Infrastructure",
+      "categoryCorrect": true,
+      "expectedPriority": "HIGH",
+      "predictedPriority": "HIGH",
+      "priorityCorrect": true,
+      "expectedLanguage": "hi",
+      "detectedLanguage": "hi",
+      "languageLabel": "Hindi (Hinglish)",
+      "languageCorrect": true,
+      "confidenceScore": 0.7271,
+      "summary": "Reported pothole/road surface defect & waterlogging/rainwater accumulation (near school). Needs high-priority review by Roads & Infrastructure.",
+      "inferenceMs": 18,
+      "reasoning": "Key civic terms influencing Roads & Infrastructure: \"pothole\" (+0.09), \"road\" (+0.09), \"pothole road\" (+0.07), \"crater\" (+0.06). Priority set to HIGH: Located near school, hospital, clinic, or major transit corridor; Waterlogging, monsoon drainage blockage, or overflowing sewer."
+    },
+    {
+      "title": "नंगे बिजली के तार से खतरा",
+      "description": "अस्पताल रोड पर बिजली का तार टूट कर सड़क पर गिरा है और चिंगारी निकल रही है।",
+      "expectedCategory": "Electricity & Streetlights",
+      "predictedCategory": "Electricity & Streetlights",
+      "categoryCorrect": true,
+      "expectedPriority": "CRITICAL",
+      "predictedPriority": "CRITICAL",
+      "priorityCorrect": true,
+      "expectedLanguage": "hi",
+      "detectedLanguage": "hi",
+      "languageLabel": "Hindi (Devanagari)",
+      "languageCorrect": true,
+      "confidenceScore": 0.892,
+      "summary": "Reported electrical hazard. Needs critical-priority review by Electricity & Streetlights.",
+      "inferenceMs": 15,
+      "reasoning": "Key civic terms influencing Electricity & Streetlights: \"power\" (+0.10), \"transformer\" (+0.09), \"wire\" (+0.07), \"electricity\" (+0.07). Priority set to CRITICAL: Exposed live electrical wires, sparking transformer, or electrocution hazard."
+    },
+    {
+      "title": "குப்பை அள்ளப்படவில்லை",
+      "description": "நான்கு நாட்களாக குப்பை வண்டி வரவில்லை தெரு முழுவதும் துர்நாற்றம் வீசுகிறது.",
+      "expectedCategory": "Sanitation & Solid Waste",
+      "predictedCategory": "Sanitation & Solid Waste",
+      "categoryCorrect": true,
+      "expectedPriority": "HIGH",
+      "predictedPriority": "HIGH",
+      "priorityCorrect": true,
+      "expectedLanguage": "ta",
+      "detectedLanguage": "ta",
+      "languageLabel": "Tamil",
+      "languageCorrect": true,
+      "confidenceScore": 0.8605,
+      "summary": "Reported solid waste accumulation. Needs high-priority review by Sanitation & Solid Waste.",
+      "inferenceMs": 18,
+      "reasoning": "Key civic terms influencing Sanitation & Solid Waste: \"waste\" (+0.18), \"trash\" (+0.16), \"garbage\" (+0.16), \"bin\" (+0.15). Priority evaluated as HIGH."
+    },
+    {
+      "title": "Contaminated tap water complaint",
+      "description": "Drinking water supply smells like raw sewage since morning in Sector 5 apartments.",
+      "expectedCategory": "Water Supply & Sanitation",
+      "predictedCategory": "Water Supply & Sanitation",
+      "categoryCorrect": true,
+      "expectedPriority": "CRITICAL",
+      "predictedPriority": "CRITICAL",
+      "priorityCorrect": true,
+      "expectedLanguage": "en",
+      "detectedLanguage": "en",
+      "languageLabel": "English",
+      "languageCorrect": true,
+      "confidenceScore": 0.7579,
+      "summary": "[CRITICAL] Contaminated tap water complaint: Drinking water supply smells like raw sewage since morning in Sector 5 apartments.",
+      "inferenceMs": 15,
+      "reasoning": "Key civic terms influencing Water Supply & Sanitation: \"water\" (+0.21), \"tap\" (+0.10), \"water supply\" (+0.09), \"supply\" (+0.09). Priority evaluated as CRITICAL."
+    },
+    {
+      "title": "Faded park bench paint",
+      "description": "Routine request to repaint two corner wooden benches in neighborhood park.",
+      "expectedCategory": "Urban Planning & Encroachment",
+      "predictedCategory": "Urban Planning & Encroachment",
+      "categoryCorrect": true,
+      "expectedPriority": "LOW",
+      "predictedPriority": "LOW",
+      "priorityCorrect": true,
+      "expectedLanguage": "en",
+      "detectedLanguage": "en",
+      "languageLabel": "English",
+      "languageCorrect": true,
+      "confidenceScore": 0.579,
+      "summary": "[LOW] Faded park bench paint: Routine request to repaint two corner wooden benches in neighborhood park.",
+      "inferenceMs": 15,
+      "reasoning": "Key civic terms influencing Urban Planning & Encroachment: \"park\" (+0.13), \"encroachment\" (+0.11), \"bench\" (+0.06), \"public park\" (+0.06). Priority set to LOW: Routine maintenance, cosmetic repainting, or non-urgent minor defect."
+    }
+  ],
+  "knownLimitations": [
+    "Trained on synthetic multilingual civic scenarios rather than historical municipal complaint archives; metrics will shift on unseen local slang or regional dialects.",
+    "TfidfVectorizer vocabulary relies on domain-authored Hinglish/Hindi/Tamil normalization glossary for zero-API cross-lingual transfer when Gemini/Groq translation is unavailable.",
+    "Small dataset size (~17-26 samples per category) creates variance across rare priority classes (`LOW`/`CRITICAL`) without rule-based hazard signals."
+  ]
+}

@@ -3,7 +3,16 @@
 import * as React from 'react';
 import Link from 'next/link';
 import L from 'leaflet';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
+  Polygon,
+  Circle,
+  Tooltip,
+  useMap,
+} from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   MapPinOff,
@@ -20,7 +29,27 @@ import { useStaffComplaintLanguage } from '@/lib/use-staff-language';
 import { OriginalLanguageBadge } from '@/components/ui/original-language-badge';
 import { extractHeatPoints, type HeatPoint } from '@/lib/gis-heatmap';
 
-export type MapViewMode = 'markers' | 'heatmap' | 'both';
+export type MapViewMode = 'markers' | 'heatmap' | 'both' | 'hotspots' | 'all';
+
+export interface GeoHotspotMapOverlay {
+  clusterRank: number;
+  clusterId: string;
+  label: string;
+  ward: string;
+  centroid: { latitude: number; longitude: number };
+  radiusMeters: number;
+  complaintCount: number;
+  densityPerSqKm: number;
+  criticalHighCount: number;
+  unresolvedCount: number;
+  dominantCategory: string;
+  dominantDepartment: string;
+  intensityScore: number;
+  trendDirection: 'EMERGING' | 'PERSISTENT' | 'COOLING';
+  growthPct: number;
+  hullPolygon: [number, number][];
+  reasons: string[];
+}
 
 export interface ComplaintMapItem {
   id: string;
@@ -49,6 +78,9 @@ interface ComplaintsMapInnerProps {
   defaultZoom?: number;
   initialViewMode?: MapViewMode;
   showLayerToggle?: boolean;
+  hotspots?: GeoHotspotMapOverlay[];
+  selectedHotspotId?: string | null;
+  onSelectHotspot?: (clusterId: string | null) => void;
 }
 
 const HEATMAP_GRADIENT_STOPS: ReadonlyArray<{ stop: number; rgb: [number, number, number] }> = [
@@ -254,6 +286,25 @@ function createPriorityMarkerIcon(priority?: string | null) {
   });
 }
 
+function HotspotFocusController({
+  selectedHotspot,
+}: {
+  selectedHotspot: GeoHotspotMapOverlay | null;
+}) {
+  const map = useMap();
+
+  React.useEffect(() => {
+    if (!selectedHotspot) return;
+    map.setView(
+      [selectedHotspot.centroid.latitude, selectedHotspot.centroid.longitude],
+      Math.max(map.getZoom(), 14),
+      { animate: true },
+    );
+  }, [map, selectedHotspot]);
+
+  return null;
+}
+
 export default function ComplaintsMapInner({
   complaints,
   detailRoutePrefix = '/officer/complaints',
@@ -262,6 +313,9 @@ export default function ComplaintsMapInner({
   defaultZoom = 12,
   initialViewMode = 'markers',
   showLayerToggle = false,
+  hotspots = [],
+  selectedHotspotId = null,
+  onSelectHotspot,
 }: ComplaintsMapInnerProps) {
   const staffLanguage = useStaffComplaintLanguage();
   const [viewMode, setViewMode] = React.useState<MapViewMode>(initialViewMode);
@@ -287,8 +341,15 @@ export default function ComplaintsMapInner({
     return validMapItems.map((c) => [c.location!.latitude, c.location!.longitude]);
   }, [validMapItems]);
 
-  const showHeatmap = viewMode === 'heatmap' || viewMode === 'both';
-  const showMarkers = viewMode === 'markers' || viewMode === 'both';
+  const hasHotspots = hotspots.length > 0;
+  const selectedHotspot = React.useMemo(
+    () => hotspots.find((h) => h.clusterId === selectedHotspotId) ?? null,
+    [hotspots, selectedHotspotId],
+  );
+
+  const showHeatmap = viewMode === 'heatmap' || viewMode === 'both' || viewMode === 'all';
+  const showMarkers = viewMode === 'markers' || viewMode === 'both' || viewMode === 'all';
+  const showHotspots = hasHotspots && (viewMode === 'hotspots' || viewMode === 'all');
 
   if (validMapItems.length === 0) {
     return (
@@ -319,11 +380,18 @@ export default function ComplaintsMapInner({
           className="absolute top-3 right-3 z-[400] inline-flex items-center rounded-lg border border-[#E5E2D9] bg-[#F2EFE6]/95 p-0.5 shadow-sm backdrop-blur-sm"
         >
           {(
-            [
-              { id: 'markers', label: 'Pins', icon: MapPin },
-              { id: 'heatmap', label: 'Heatmap', icon: Flame },
-              { id: 'both', label: 'Both', icon: Layers },
-            ] as const
+            hasHotspots
+              ? [
+                  { id: 'markers' as const, label: 'Pins', icon: MapPin },
+                  { id: 'heatmap' as const, label: 'Heatmap', icon: Flame },
+                  { id: 'hotspots' as const, label: 'Hotspots', icon: ShieldAlert },
+                  { id: 'all' as const, label: 'All Layers', icon: Layers },
+                ]
+              : [
+                  { id: 'markers' as const, label: 'Pins', icon: MapPin },
+                  { id: 'heatmap' as const, label: 'Heatmap', icon: Flame },
+                  { id: 'both' as const, label: 'Both', icon: Layers },
+                ]
           ).map((mode) => {
             const Icon = mode.icon;
             const active = viewMode === mode.id;
@@ -375,8 +443,79 @@ export default function ComplaintsMapInner({
         />
 
         <MapBoundsAdjuster markers={markerCoords} />
+        <HotspotFocusController selectedHotspot={selectedHotspot} />
 
         {showHeatmap && <LeafletCanvasHeatmapLayer points={heatPoints} />}
+
+        {showHotspots &&
+          hotspots.map((hs) => {
+            const isSelected = hs.clusterId === selectedHotspotId;
+            const strokeColor =
+              hs.trendDirection === 'EMERGING' || hs.intensityScore >= 75
+                ? '#DC2626'
+                : hs.trendDirection === 'PERSISTENT' || hs.intensityScore >= 45
+                ? '#D98E2B'
+                : '#0F766E';
+            const fillOpacity = isSelected ? 0.28 : 0.14;
+            return (
+              <React.Fragment key={hs.clusterId}>
+                {hs.hullPolygon.length >= 3 && (
+                  <Polygon
+                    positions={hs.hullPolygon}
+                    pathOptions={{
+                      color: strokeColor,
+                      weight: isSelected ? 3 : 2,
+                      dashArray: isSelected ? undefined : '5 4',
+                      fillColor: strokeColor,
+                      fillOpacity,
+                    }}
+                    eventHandlers={{
+                      click: () => onSelectHotspot?.(hs.clusterId),
+                    }}
+                  >
+                    <Tooltip sticky>
+                      <div className="text-xs font-medium">
+                        <strong>{hs.clusterId}</strong> · {hs.label} ({hs.complaintCount} tickets)
+                      </div>
+                    </Tooltip>
+                    <Popup>
+                      <div className="p-1 max-w-[250px] text-slate-800 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1">
+                          <span className="font-mono font-bold text-[#3468A1]">{hs.clusterId}</span>
+                          <span className="rounded px-1.5 py-0.5 font-semibold bg-slate-100 text-slate-800">
+                            {hs.trendDirection} ({hs.growthPct >= 0 ? '+' : ''}
+                            {hs.growthPct.toFixed(0)}%)
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900">{hs.label}</div>
+                        <div className="text-slate-600">
+                          Intensity: <strong>{hs.intensityScore.toFixed(1)}</strong> · {hs.complaintCount} complaints ·{' '}
+                          {hs.unresolvedCount} open
+                        </div>
+                        <div className="text-slate-500">
+                          Dept: {hs.dominantDepartment} (~{hs.densityPerSqKm}/km²)
+                        </div>
+                        {hs.reasons[0] && <p className="text-[11px] text-slate-600">{hs.reasons[0]}</p>}
+                      </div>
+                    </Popup>
+                  </Polygon>
+                )}
+                <Circle
+                  center={[hs.centroid.latitude, hs.centroid.longitude]}
+                  radius={Math.max(40, Math.min(180, hs.radiusMeters * 0.35))}
+                  pathOptions={{
+                    color: '#FFFFFF',
+                    weight: isSelected ? 3 : 2,
+                    fillColor: strokeColor,
+                    fillOpacity: 0.9,
+                  }}
+                  eventHandlers={{
+                    click: () => onSelectHotspot?.(hs.clusterId),
+                  }}
+                />
+              </React.Fragment>
+            );
+          })}
 
         {showMarkers &&
           validMapItems.map((complaint) => {

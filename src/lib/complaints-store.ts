@@ -1,17 +1,28 @@
 import prisma from '@/lib/prisma';
-import { ComplaintStatus, PriorityLevel, EvidenceStage, UserRole } from '@prisma/client';
+import { AiPredictionEventType, ComplaintStatus, PriorityLevel, EvidenceStage, UserRole, Prisma } from '@prisma/client';
+import { addAuditLog } from '@/lib/audit-store';
 import { getDefaultMunicipality } from '@/lib/staff-dept-store';
 import {
-  classifyComplaintRouting,
   verifyComplaintPhoto,
-  PhotoVerificationResult,
-  ComplaintRoutingResult,
-  CategoryInfo,
+  type CategoryInfo,
 } from '@/services/gemini-service';
+import {
+  analyzeComplaintIntelligence,
+  appendAiPredictionHistory,
+} from '@/services/ai-intelligence-service';
 import {
   submitComplaintFeedback,
   reopenCitizenComplaint,
 } from '@/services/complaint-loop-service';
+import {
+  checkPreSubmitSemanticDuplicates,
+  linkNewComplaintToRelatedIssue,
+} from '@/services/semantic-duplicate-service';
+import { extractWardLabel } from '@/services/transparency-service';
+import {
+  analyzeImageWithPythonCv,
+  buildSafeImagePreview,
+} from '@/services/vision-intelligence-service';
 
 export interface ComplaintCategory {
   id: string;
@@ -23,6 +34,7 @@ export interface ComplaintCategory {
 
 export interface ComplaintLocation {
   address?: string;
+  ward?: string;
   latitude: number;
   longitude: number;
 }
@@ -57,8 +69,18 @@ export interface PotentialDuplicate {
   ticketId: string;
   title: string;
   description: string;
+  status?: string;
   address?: string;
   similarityScore: number;
+  semanticScore?: number;
+  distanceMeters?: number | null;
+  hoursApart?: number | null;
+  categoryMatch?: boolean;
+  reasons?: string[];
+  cautions?: string[];
+  clusterId?: string | null;
+  clusterCode?: string | null;
+  clusterTitle?: string | null;
   createdAt: string;
 }
 
@@ -81,6 +103,13 @@ export interface Complaint {
   department?: { id: string; name: string } | null;
   aiRecommendedDepartmentId?: string;
   aiRecommendedDepartment?: { id: string; name: string } | null;
+  clusterId?: string | null;
+  cluster?: {
+    id: string;
+    clusterCode: string;
+    title: string;
+    primaryComplaintId?: string | null;
+  } | null;
   municipalityId?: string;
   location?: ComplaintLocation | null;
   evidence: ComplaintEvidence[];
@@ -89,6 +118,11 @@ export interface Complaint {
   citizenId: string;
   citizenName?: string;
   citizenMobile?: string;
+  citizen?: { id: string; name: string; email?: string | null; mobileNumber?: string | null } | null;
+  assignment?: {
+    assignedAt: string;
+    departmentOfficer?: { id: string; name: string; email?: string | null } | null;
+  } | null;
   assignedFieldWorkerId?: string | null;
   assignedFieldWorker?: { id: string; name: string } | null;
   readyForReview?: boolean;
@@ -109,12 +143,50 @@ export interface Complaint {
   clientRequestId?: string | null;
   capturedAt?: string | null;
   aiPrediction?: {
+    id?: string;
+    suggestedCategoryId?: string | null;
+    suggestedCategory?: { id: string; name: string } | null;
+    suggestedDepartmentId?: string | null;
+    suggestedDepartment?: { id: string; name: string } | null;
+    suggestedPriority?: string | null;
+    confidenceScore?: number | null;
+    isRejected?: boolean;
+    suggestedSummary?: string | null;
+    detectedLanguage?: string | null;
+    modelVersion?: string | null;
+    explanationJson?: any;
+    overriddenByUserId?: string | null;
+    overriddenByUser?: { id: string; name: string; role?: string | null } | null;
+    overriddenAt?: string | null;
+    overrideReason?: string | null;
+    inferenceMs?: number | null;
+    createdAt?: string | null;
+    history?: Array<{
+      id: string;
+      eventType: string;
+      modelName: string;
+      modelVersion: string;
+      provider: string;
+      suggestedCategoryId?: string | null;
+      suggestedDepartmentId?: string | null;
+      suggestedPriority?: string | null;
+      confidenceScore?: number | null;
+      detectedLanguage?: string | null;
+      summary?: string | null;
+      explanationJson?: any;
+      actorUserId?: string | null;
+      actorUser?: { id: string; name: string; role?: string | null } | null;
+      notes?: string | null;
+      inferenceMs?: number | null;
+      createdAt: string;
+    }>;
     rawResponse?: {
       recommendation?: string;
       statusMessage?: string;
       needsManualTriage?: boolean;
+      [key: string]: any;
     };
-  };
+  } | null;
 }
 
 export const DEFAULT_CATEGORIES: ComplaintCategory[] = [
@@ -166,12 +238,26 @@ export function generateTicketId(): string {
   return `INC-${dateStr}-${randomNum}`;
 }
 
+const AI_PREDICTION_INCLUDE = {
+  include: {
+    suggestedCategory: { select: { id: true, name: true } },
+    suggestedDepartment: { select: { id: true, name: true } },
+    overriddenByUser: { select: { id: true, name: true, role: true } },
+  },
+};
+
 const DEFAULT_INCLUDE = {
   citizen: true,
   category: true,
   department: true,
   aiRecommendedDepartment: true,
+  cluster: { select: { id: true, clusterCode: true, title: true, primaryComplaintId: true } },
   assignedFieldWorker: true,
+  assignment: {
+    include: {
+      departmentOfficer: { select: { id: true, name: true, email: true } },
+    },
+  },
   location: true,
   images: true,
   evidence: true,
@@ -182,16 +268,32 @@ const DEFAULT_INCLUDE = {
     orderBy: { changedAt: 'asc' as const },
   },
   feedback: true,
-  aiPrediction: true,
+  aiPrediction: AI_PREDICTION_INCLUDE,
+  aiPredictionHistories: {
+    include: {
+      actorUser: { select: { id: true, name: true, role: true } },
+    },
+    orderBy: { createdAt: 'desc' as const },
+    take: 10,
+  },
 };
 
 const CREATE_INCLUDE = {
   citizen: true,
   category: true,
   department: true,
+  aiRecommendedDepartment: true,
+  cluster: { select: { id: true, clusterCode: true, title: true, primaryComplaintId: true } },
   location: true,
   images: true,
-  aiPrediction: true,
+  aiPrediction: AI_PREDICTION_INCLUDE,
+  aiPredictionHistories: {
+    include: {
+      actorUser: { select: { id: true, name: true, role: true } },
+    },
+    orderBy: { createdAt: 'desc' as const },
+    take: 10,
+  },
 };
 
 function formatComplaint(raw: any): Complaint {
@@ -264,7 +366,15 @@ function formatComplaint(raw: any): Complaint {
       : null,
     originalCategoryId: raw.originalCategoryId || undefined,
     originalCategory: raw.originalCategoryId
-      ? DEFAULT_CATEGORIES.find((d) => d.id === raw.originalCategoryId) || null
+      ? (raw.originalCategoryId === raw.categoryId && raw.category
+          ? {
+              id: raw.category.id,
+              name: raw.category.name,
+              description: raw.category.description,
+              departmentId: raw.category.departmentId,
+              icon: DEFAULT_CATEGORIES.find((d) => d.id === raw.category.id)?.icon || 'FileText',
+            }
+          : DEFAULT_CATEGORIES.find((d) => d.id === raw.originalCategoryId) || null)
       : null,
     departmentId: raw.departmentId || undefined,
     department: raw.department ? { id: raw.department.id, name: raw.department.name } : null,
@@ -272,12 +382,22 @@ function formatComplaint(raw: any): Complaint {
     aiRecommendedDepartment: raw.aiRecommendedDepartment
       ? { id: raw.aiRecommendedDepartment.id, name: raw.aiRecommendedDepartment.name }
       : null,
+    clusterId: raw.clusterId ?? null,
+    cluster: raw.cluster
+      ? {
+          id: raw.cluster.id,
+          clusterCode: raw.cluster.clusterCode,
+          title: raw.cluster.title,
+          primaryComplaintId: raw.cluster.primaryComplaintId ?? null,
+        }
+      : null,
     municipalityId: raw.municipalityId || undefined,
     location: raw.location
       ? {
           latitude: raw.location.latitude,
           longitude: raw.location.longitude,
           address: raw.location.address || undefined,
+          ward: raw.location.ward || undefined,
         }
       : null,
     evidence: evidenceList,
@@ -286,6 +406,29 @@ function formatComplaint(raw: any): Complaint {
     citizenId: raw.citizenId,
     citizenName: raw.citizen?.name || 'Citizen User',
     citizenMobile: raw.citizen?.mobileNumber || undefined,
+    citizen: raw.citizen
+      ? {
+          id: raw.citizen.id,
+          name: raw.citizen.name,
+          email: raw.citizen.email ?? null,
+          mobileNumber: raw.citizen.mobileNumber ?? null,
+        }
+      : null,
+    assignment: raw.assignment
+      ? {
+          assignedAt:
+            raw.assignment.assignedAt instanceof Date
+              ? raw.assignment.assignedAt.toISOString()
+              : new Date(raw.assignment.assignedAt).toISOString(),
+          departmentOfficer: raw.assignment.departmentOfficer
+            ? {
+                id: raw.assignment.departmentOfficer.id,
+                name: raw.assignment.departmentOfficer.name,
+                email: raw.assignment.departmentOfficer.email ?? null,
+              }
+            : null,
+        }
+      : null,
     assignedFieldWorkerId: raw.assignedFieldWorkerId || null,
     assignedFieldWorker: raw.assignedFieldWorker
       ? { id: raw.assignedFieldWorker.id, name: raw.assignedFieldWorker.name }
@@ -309,14 +452,62 @@ function formatComplaint(raw: any): Complaint {
     capturedAt: raw.capturedAt ? (raw.capturedAt instanceof Date ? raw.capturedAt.toISOString() : new Date(raw.capturedAt).toISOString()) : null,
     aiPrediction: raw.aiPrediction
       ? {
+          id: raw.aiPrediction.id,
+          suggestedCategoryId: raw.aiPrediction.suggestedCategoryId ?? null,
+          suggestedCategory: raw.aiPrediction.suggestedCategory
+            ? { id: raw.aiPrediction.suggestedCategory.id, name: raw.aiPrediction.suggestedCategory.name }
+            : null,
+          suggestedDepartmentId: raw.aiPrediction.suggestedDepartmentId ?? null,
+          suggestedDepartment: raw.aiPrediction.suggestedDepartment
+            ? { id: raw.aiPrediction.suggestedDepartment.id, name: raw.aiPrediction.suggestedDepartment.name }
+            : null,
+          suggestedPriority: raw.aiPrediction.suggestedPriority ?? null,
+          confidenceScore:
+            typeof raw.aiPrediction.confidenceScore === 'number' ? raw.aiPrediction.confidenceScore : null,
+          isRejected: Boolean(raw.aiPrediction.isRejected),
+          suggestedSummary: raw.aiPrediction.suggestedSummary ?? null,
+          detectedLanguage: raw.aiPrediction.detectedLanguage ?? raw.language ?? null,
+          modelVersion: raw.aiPrediction.modelVersion ?? null,
+          explanationJson: raw.aiPrediction.explanationJson ?? null,
+          overriddenByUserId: raw.aiPrediction.overriddenByUserId ?? null,
+          overriddenByUser: raw.aiPrediction.overriddenByUser ?? null,
+          overriddenAt: raw.aiPrediction.overriddenAt
+            ? raw.aiPrediction.overriddenAt instanceof Date
+              ? raw.aiPrediction.overriddenAt.toISOString()
+              : new Date(raw.aiPrediction.overriddenAt).toISOString()
+            : null,
+          overrideReason: raw.aiPrediction.overrideReason ?? null,
+          inferenceMs: typeof raw.aiPrediction.inferenceMs === 'number' ? raw.aiPrediction.inferenceMs : null,
+          createdAt: raw.aiPrediction.createdAt
+            ? raw.aiPrediction.createdAt instanceof Date
+              ? raw.aiPrediction.createdAt.toISOString()
+              : new Date(raw.aiPrediction.createdAt).toISOString()
+            : null,
+          history: Array.isArray(raw.aiPredictionHistories)
+            ? raw.aiPredictionHistories.map((h: any) => ({
+                id: h.id,
+                eventType: h.eventType,
+                modelName: h.modelName,
+                modelVersion: h.modelVersion,
+                provider: h.provider,
+                suggestedCategoryId: h.suggestedCategoryId ?? null,
+                suggestedDepartmentId: h.suggestedDepartmentId ?? null,
+                suggestedPriority: h.suggestedPriority ?? null,
+                confidenceScore: typeof h.confidenceScore === 'number' ? h.confidenceScore : null,
+                detectedLanguage: h.detectedLanguage ?? null,
+                summary: h.summary ?? null,
+                explanationJson: h.explanationJson ?? null,
+                actorUserId: h.actorUserId ?? null,
+                actorUser: h.actorUser ?? null,
+                notes: h.notes ?? null,
+                inferenceMs: typeof h.inferenceMs === 'number' ? h.inferenceMs : null,
+                createdAt:
+                  h.createdAt instanceof Date ? h.createdAt.toISOString() : new Date(h.createdAt).toISOString(),
+              }))
+            : [],
           rawResponse: raw.aiPrediction.rawResponse as any,
         }
-      : {
-          rawResponse: {
-            recommendation: `Automated AI Triage assigned issue. Priority evaluated as ${raw.priority || 'MEDIUM'}.`,
-            statusMessage: 'AI Triage completed successfully.',
-          },
-        },
+      : null,
   };
 }
 
@@ -324,103 +515,20 @@ function formatComplaint(raw: any): Complaint {
 // DUPLICATE DETECTION
 // -----------------------------------------------------------------------------
 
-function calculateHaversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-function calculateTextSimilarity(text1: string, text2: string): number {
-  const tokenize = (str: string) =>
-    new Set(
-      str
-        .toLowerCase()
-        .replace(/[^\w\s]/g, '')
-        .split(/\s+/)
-        .filter((w) => w.length > 3),
-    );
-  const set1 = tokenize(text1);
-  const set2 = tokenize(text2);
-  if (set1.size === 0 || set2.size === 0) return 0;
-  let intersection = 0;
-  set1.forEach((val) => {
-    if (set2.has(val)) intersection++;
-  });
-  const union = new Set([...Array.from(set1), ...Array.from(set2)]).size;
-  return union === 0 ? 0 : intersection / union;
-}
-
 export async function checkDuplicateComplaints(input: {
   title: string;
   description: string;
+  categoryId?: string;
   latitude?: number | null;
   longitude?: number | null;
-}): Promise<{ matched: boolean; potentialDuplicates: PotentialDuplicate[] }> {
-  const potentialDuplicates: PotentialDuplicate[] = [];
-  const activeComplaints = await prisma.complaint.findMany({
-    where: {
-      status: { notIn: [ComplaintStatus.CLOSED, ComplaintStatus.REJECTED, ComplaintStatus.RESOLVED] },
-    },
-    include: { location: true },
-  });
-
-  for (const comp of activeComplaints) {
-    const textSim = calculateTextSimilarity(
-      `${input.title} ${input.description}`,
-      `${comp.title} ${comp.description}`,
-    );
-
-    let geoDistanceKm: number | null = null;
-    if (
-      input.latitude &&
-      input.longitude &&
-      comp.location?.latitude &&
-      comp.location?.longitude
-    ) {
-      geoDistanceKm = calculateHaversineDistanceKm(
-        input.latitude,
-        input.longitude,
-        comp.location.latitude,
-        comp.location.longitude,
-      );
-    }
-
-    const isGeoNear = geoDistanceKm !== null && geoDistanceKm <= 0.5;
-    let score = 0;
-
-    if (isGeoNear && textSim >= 0.2) {
-      score = Math.min(0.95, textSim + 0.4);
-    } else if (textSim >= 0.5) {
-      score = textSim;
-    }
-
-    if (score >= 0.4) {
-      potentialDuplicates.push({
-        id: comp.id,
-        ticketId: comp.ticketId,
-        title: comp.title,
-        description: comp.description,
-        address: comp.location?.address ?? undefined,
-        similarityScore: Math.round(score * 100) / 100,
-        createdAt: comp.createdAt.toISOString(),
-      });
-    }
-  }
-
-  potentialDuplicates.sort((a, b) => b.similarityScore - a.similarityScore);
-
-  return {
-    matched: potentialDuplicates.length > 0,
-    potentialDuplicates: potentialDuplicates.slice(0, 3),
-  };
+}): Promise<{
+  matched: boolean;
+  semanticBackend?: string;
+  modelVersion?: string;
+  inferenceMs?: number;
+  potentialDuplicates: PotentialDuplicate[];
+}> {
+  return checkPreSubmitSemanticDuplicates(input);
 }
 
 // -----------------------------------------------------------------------------
@@ -443,11 +551,14 @@ export async function createComplaint(data: {
   capturedAt?: Date | string;
   language?: string;
   mockAiProvider?: string;
+  relatedComplaintId?: string;
+  linkToClusterId?: string;
 }): Promise<Complaint> {
   const ticketId = generateTicketId();
-  const [mun, dbCategories] = await Promise.all([
+  const [mun, dbCategories, dbDepartments] = await Promise.all([
     data.municipalityId ? Promise.resolve({ id: data.municipalityId }) : getDefaultMunicipality(),
     prisma.category.findMany({ include: { department: true } }),
+    prisma.department.findMany({ select: { id: true, name: true } }),
   ]);
   const targetMunicipalityId = data.municipalityId || mun.id;
   const availableCategories: CategoryInfo[] = dbCategories.length > 0
@@ -467,26 +578,16 @@ export async function createComplaint(data: {
       }));
 
   const initialCategory = data.categoryId ? dbCategories.find((c) => c.id === data.categoryId) : null;
-  const routingPromise = data.mockAiProvider === 'fallback'
-    ? Promise.resolve({
-        category: null,
-        confidence: 0,
-        priority: 'MEDIUM' as const,
-        language: 'en',
-        titleEn: null,
-        descriptionEn: null,
-        reasoning: 'Fallback provider used for manual triage',
-        needsManualTriage: true,
-        provider: 'fallback' as const,
-        fallbackTriggered: true,
-      } as ComplaintRoutingResult)
-    : classifyComplaintRouting(
-        data.description,
-        data.title,
-        availableCategories,
-        data.language,
-        data.categoryId ? null : data.imageUrl,
-      );
+  const analysisPromise = analyzeComplaintIntelligence({
+    title: data.title,
+    description: data.description,
+    hintLang: data.language,
+    imageUrl: data.imageUrl ?? null,
+    userSelectedCategoryId: data.categoryId ?? null,
+    mockAiProvider: data.mockAiProvider,
+    availableCategories,
+    availableDepartments: dbDepartments,
+  });
 
   const photoVerificationPromise = data.imageUrl
     ? verifyComplaintPhoto(
@@ -496,15 +597,26 @@ export async function createComplaint(data: {
       )
     : Promise.resolve(null);
 
-  const [routingResult, photoVerification] = await Promise.all([routingPromise, photoVerificationPromise]);
+  const visionAnalysisPromise = data.imageUrl
+    ? analyzeImageWithPythonCv(data.imageUrl, {
+        complaintHint: `${data.title} ${data.description}`.slice(0, 200),
+      }).catch(() => null)
+    : Promise.resolve(null);
+
+  const [analysis, photoVerification, visionResult] = await Promise.all([
+    analysisPromise,
+    photoVerificationPromise,
+    visionAnalysisPromise,
+  ]);
 
   // Fallback honesty & low confidence check
   const isFallbackOrLowConfidence =
-    routingResult.provider === 'fallback' ||
-    routingResult.fallbackTriggered ||
-    routingResult.needsManualTriage ||
-    (routingResult.confidence !== undefined && routingResult.confidence < 0.5) ||
-    !routingResult.category;
+    data.mockAiProvider === 'fallback' ||
+    analysis.provider === 'fallback' ||
+    analysis.fallbackTriggered ||
+    analysis.needsManualTriage ||
+    analysis.confidenceScore < 0.48 ||
+    !analysis.categoryId;
 
   // Resolve Category & Department
   let targetCategoryId: string | null = null;
@@ -513,15 +625,19 @@ export async function createComplaint(data: {
   if (data.categoryId) {
     targetCategoryId = data.categoryId;
     targetCategory = dbCategories.find((c) => c.id === targetCategoryId) || null;
-  } else if (!isFallbackOrLowConfidence && routingResult.category) {
-    targetCategoryId = routingResult.category;
+  } else if (!isFallbackOrLowConfidence && analysis.categoryId) {
+    targetCategoryId = analysis.categoryId;
     targetCategory = dbCategories.find((c) => c.id === targetCategoryId) || null;
   }
 
   const finalCategoryId = targetCategory ? targetCategory.id : null;
-  const finalDepartmentId = targetCategory ? targetCategory.departmentId : null;
-  const finalPriority = (!isFallbackOrLowConfidence && routingResult.priority)
-    ? (routingResult.priority as PriorityLevel)
+  const finalDepartmentId = targetCategory
+    ? targetCategory.departmentId
+    : (!isFallbackOrLowConfidence ? analysis.departmentId : null);
+  const recommendedDeptId =
+    analysis.recommendedDepartmentId || targetCategory?.departmentId || finalDepartmentId || null;
+  const finalPriority = (!isFallbackOrLowConfidence && analysis.priority)
+    ? analysis.priority
     : (data.categoryId ? PriorityLevel.MEDIUM : null);
 
   // Ensure citizen user exists
@@ -540,20 +656,56 @@ export async function createComplaint(data: {
     });
   }
 
+  const rawPredictionPayload = {
+    needsManualTriage: isFallbackOrLowConfidence,
+    needsDepartmentConfirmation: analysis.needsDepartmentConfirmation,
+    provider: analysis.provider,
+    modelName: analysis.modelName,
+    modelVersion: analysis.modelVersion,
+    languageLabel: analysis.languageLabel,
+    isCodeMixed: analysis.isCodeMixed,
+    summary: analysis.summary,
+    explanation: analysis.explanation,
+    recommendation: isFallbackOrLowConfidence
+      ? 'Low confidence or AI fallback: flagged for manual triage and review by staff.'
+      : (photoVerification
+        ? `AI Triage (${analysis.modelName}) & Photo Verification completed. Photo Verified: ${photoVerification.verified}.`
+        : `AI routed to ${targetCategory?.name || analysis.categoryName || 'Category'} (${targetCategory?.department?.name || analysis.departmentName || 'Department'}).`),
+    statusMessage: isFallbackOrLowConfidence
+      ? 'Complaint will be reviewed by staff'
+      : 'AI triage classified and assigned to department',
+    aiRouting: {
+      category: analysis.categoryId,
+      department: recommendedDeptId,
+      priority: analysis.priority,
+      confidence: analysis.confidenceScore,
+      reasoning: analysis.explanation.reasoning,
+      provider: analysis.provider,
+    },
+    photoVerification: photoVerification
+      ? {
+          verified: photoVerification.verified,
+          confidence: photoVerification.confidence,
+          reasoning: photoVerification.reasoning,
+        }
+      : null,
+  };
+
   const created = await prisma.complaint.create({
     data: {
       ticketId,
       title: data.title,
       description: data.description,
-      language: routingResult.language ?? (data.language || null),
-      titleEn: routingResult.titleEn ?? null,
-      descriptionEn: routingResult.descriptionEn ?? null,
+      language: analysis.language || (data.language || null),
+      titleEn: analysis.titleEn ?? null,
+      descriptionEn: analysis.descriptionEn ?? null,
       status: ComplaintStatus.SUBMITTED,
       priority: finalPriority,
       citizenId: citizen.id,
       categoryId: finalCategoryId,
       originalCategoryId: finalCategoryId,
       departmentId: finalDepartmentId,
+      aiRecommendedDepartmentId: recommendedDeptId,
       municipalityId: targetMunicipalityId,
       isVoiceInput: Boolean(data.isVoiceInput),
       voiceTranscript: data.voiceTranscript || undefined,
@@ -572,6 +724,15 @@ export async function createComplaint(data: {
               latitude: data.location.latitude,
               longitude: data.location.longitude,
               address: data.location.address || undefined,
+              ward: (
+                data.location.ward?.trim() ||
+                extractWardLabel(
+                  data.location.address,
+                  'city' in mun || 'name' in mun
+                    ? (mun as { name?: string | null; city?: string | null; state?: string | null })
+                    : null,
+                )
+              ).slice(0, 120),
             },
           }
         : undefined,
@@ -583,81 +744,87 @@ export async function createComplaint(data: {
       },
       aiPrediction: {
         create: {
-          suggestedCategoryId: targetCategory?.id || (routingResult.category || undefined),
-          suggestedDepartmentId: targetCategory?.departmentId || undefined,
-          suggestedPriority: (finalPriority || (routingResult.priority as PriorityLevel)) || undefined,
-          confidenceScore: routingResult.confidence ?? (photoVerification ? photoVerification.confidence : 0.92),
-          rawResponse: {
-            needsManualTriage: isFallbackOrLowConfidence,
-            provider: routingResult.provider,
-            recommendation: isFallbackOrLowConfidence
-              ? 'Low confidence or AI fallback: flagged for manual triage and review by staff.'
-              : (photoVerification
-                ? `AI Triage & Photo Verification completed. Photo Verified: ${photoVerification.verified}.`
-                : `AI routed to ${targetCategory?.name || 'Category'} (${targetCategory?.department?.name || 'Department'}).`),
-            statusMessage: isFallbackOrLowConfidence
-              ? 'Complaint will be reviewed by staff'
-              : 'AI triage classified and assigned to department',
-            aiRouting: {
-              category: routingResult.category,
-              priority: routingResult.priority,
-              confidence: routingResult.confidence,
-              reasoning: routingResult.reasoning,
-              provider: routingResult.provider,
-            },
-            photoVerification: photoVerification
-              ? {
-                  verified: photoVerification.verified,
-                  confidence: photoVerification.confidence,
-                  reasoning: photoVerification.reasoning,
-                }
-              : null,
-          },
+          suggestedCategoryId: targetCategory?.id || analysis.categoryId || undefined,
+          suggestedDepartmentId: recommendedDeptId || undefined,
+          suggestedPriority: (finalPriority || analysis.priority) || undefined,
+          confidenceScore: analysis.confidenceScore,
+          suggestedSummary: analysis.summary,
+          detectedLanguage: analysis.language,
+          modelVersion: analysis.modelVersion,
+          explanationJson: analysis.explanation as any,
+          inferenceMs: analysis.inferenceMs,
+          rawResponse: rawPredictionPayload,
         },
       },
+      aiPredictionHistories: {
+        create: {
+          eventType: AiPredictionEventType.INITIAL_PREDICTION,
+          modelName: analysis.modelName,
+          modelVersion: analysis.modelVersion,
+          provider: analysis.provider,
+          suggestedCategoryId: targetCategory?.id || analysis.categoryId || null,
+          suggestedDepartmentId: recommendedDeptId,
+          suggestedPriority: (finalPriority || analysis.priority) || null,
+          confidenceScore: analysis.confidenceScore,
+          detectedLanguage: analysis.language,
+          summary: analysis.summary,
+          explanationJson: analysis.explanation as any,
+          actorUserId: citizen.id,
+          notes: analysis.explanation.reasoning,
+          inferenceMs: analysis.inferenceMs,
+        },
+      },
+      imageVisionAnalyses:
+        data.imageUrl && visionResult
+          ? {
+              create: {
+                imageSourceType: 'INTAKE_IMAGE',
+                imageUrlHash: visionResult.imageHash,
+                imageUrlPreview: buildSafeImagePreview(data.imageUrl, visionResult.imageHash),
+                modelName: visionResult.modelName.slice(0, 120),
+                modelVersion: visionResult.modelVersion.slice(0, 64),
+                provider: visionResult.provider.slice(0, 48),
+                status: visionResult.status.slice(0, 40),
+                predictedClass: visionResult.predictedClass
+                  ? visionResult.predictedClass.slice(0, 64)
+                  : null,
+                suggestedCategory: visionResult.suggestedCategory
+                  ? visionResult.suggestedCategory.slice(0, 120)
+                  : null,
+                suggestedDepartment: visionResult.suggestedDepartment
+                  ? visionResult.suggestedDepartment.slice(0, 120)
+                  : null,
+                detectionCount: visionResult.detectionCount,
+                topConfidence: visionResult.topConfidence,
+                imageWidth: visionResult.quality?.width ?? null,
+                imageHeight: visionResult.quality?.height ?? null,
+                sharpnessScore: visionResult.quality?.sharpnessScore ?? null,
+                brightnessScore: visionResult.quality?.brightnessScore ?? null,
+                isBlurry: visionResult.quality?.isBlurry ?? false,
+                isPoorLighting: visionResult.quality?.isPoorLighting ?? false,
+                detectionsJson: visionResult.detections as unknown as Prisma.InputJsonValue,
+                qualityNotesJson: visionResult.qualityNotes as unknown as Prisma.InputJsonValue,
+                inferenceMs: visionResult.inferenceMs,
+                analyzedByUserId: citizen.id,
+              },
+            }
+          : undefined,
     },
+    include: CREATE_INCLUDE,
   });
 
-  return formatComplaint({
-    ...created,
-    citizen,
-    category: targetCategory,
-    department: targetCategory?.department,
-    location: data.location,
-    images: data.imageUrl ? [{ id: 'img-initial', imageUrl: data.imageUrl, uploadedAt: created.createdAt }] : [],
-    aiPrediction: {
-      suggestedCategoryId: targetCategory?.id || (routingResult.category || undefined),
-      suggestedDepartmentId: targetCategory?.departmentId || undefined,
-      suggestedPriority: (finalPriority || (routingResult.priority as PriorityLevel)) || undefined,
-      confidenceScore: routingResult.confidence ?? (photoVerification ? photoVerification.confidence : 0.92),
-      rawResponse: {
-        needsManualTriage: isFallbackOrLowConfidence,
-        provider: routingResult.provider,
-        recommendation: isFallbackOrLowConfidence
-          ? 'Low confidence or AI fallback: flagged for manual triage and review by staff.'
-          : (photoVerification
-            ? `AI Triage & Photo Verification completed. Photo Verified: ${photoVerification.verified}.`
-            : `AI routed to ${targetCategory?.name || 'Category'} (${targetCategory?.department?.name || 'Department'}).`),
-        statusMessage: isFallbackOrLowConfidence
-          ? 'Complaint will be reviewed by staff'
-          : 'AI triage classified and assigned to department',
-        aiRouting: {
-          category: routingResult.category,
-          priority: routingResult.priority,
-          confidence: routingResult.confidence,
-          reasoning: routingResult.reasoning,
-          provider: routingResult.provider,
-        },
-        photoVerification: photoVerification
-          ? {
-              verified: photoVerification.verified,
-              confidence: photoVerification.confidence,
-              reasoning: photoVerification.reasoning,
-            }
-          : null,
-      },
-    },
-  });
+  if (data.relatedComplaintId || data.linkToClusterId) {
+    await linkNewComplaintToRelatedIssue({
+      newComplaintId: created.id,
+      relatedComplaintId: data.relatedComplaintId,
+      clusterId: data.linkToClusterId,
+      citizenId: citizen.id,
+    });
+    const refreshed = await getComplaintById(created.id, citizen.id);
+    if (refreshed) return refreshed;
+  }
+
+  return formatComplaint(created);
 }
 
 export async function getComplaintById(id: string, viewerId?: string): Promise<Complaint | null> {
@@ -747,13 +914,32 @@ export async function listComplaints(filters?: {
       { status: ComplaintStatus.PENDING_DEPT_REVIEW, departmentId: null },
       { departmentId: null },
       { categoryId: null },
+      { aiPrediction: { isRejected: true } },
     ];
   }
 
   if (filters?.pendingAiConfirmation) {
-    where.status = ComplaintStatus.PENDING_DEPT_REVIEW;
+    where.AND = [
+      ...(where.AND || []),
+      {
+        OR: [
+          { status: ComplaintStatus.PENDING_DEPT_REVIEW },
+          {
+            status: ComplaintStatus.SUBMITTED,
+            aiRecommendedDepartmentId: { not: null },
+            aiPrediction: { isRejected: false },
+          },
+        ],
+      },
+    ];
     if (filters?.departmentId && filters.departmentId !== 'ALL') {
-      where.departmentId = filters.departmentId;
+      where.AND.push({
+        OR: [
+          { departmentId: filters.departmentId },
+          { aiRecommendedDepartmentId: filters.departmentId },
+        ],
+      });
+      delete where.departmentId;
     }
   }
 
@@ -830,7 +1016,9 @@ export async function verifyAiTriage(params: {
   categoryId?: string;
   priority?: PriorityLevel;
   verifiedByUserId: string;
+  verifiedByUserName?: string;
   notes?: string;
+  overrideReason?: string;
 }): Promise<{ ok: boolean; status: number; message: string; complaint?: Complaint }> {
   const complaint = await getComplaintById(params.complaintId);
   if (!complaint) {
@@ -848,26 +1036,100 @@ export async function verifyAiTriage(params: {
     finalCategoryId = firstCat?.id || undefined;
   }
 
+  const finalPriority = params.priority || complaint.priority || PriorityLevel.MEDIUM;
+
+  const pred = complaint.aiPrediction;
+  const deptOverridden = Boolean(pred?.suggestedDepartmentId && pred.suggestedDepartmentId !== params.departmentId);
+  const catOverridden = Boolean(pred?.suggestedCategoryId && finalCategoryId && pred.suggestedCategoryId !== finalCategoryId);
+  const prioOverridden = Boolean(pred?.suggestedPriority && pred.suggestedPriority !== finalPriority);
+  const isHumanOverride = deptOverridden || catOverridden || prioOverridden;
+
   const updated = await prisma.complaint.update({
     where: { id: complaint.id },
     data: {
       departmentId: params.departmentId,
       categoryId: finalCategoryId,
-      priority: params.priority || complaint.priority || PriorityLevel.MEDIUM,
+      priority: finalPriority,
       status: ComplaintStatus.ASSIGNED,
       statusHistory: {
         create: {
           fromStatus: complaint.status as ComplaintStatus,
           toStatus: ComplaintStatus.ASSIGNED,
           changedByUserId: params.verifiedByUserId,
-          notes: params.notes || `Department Head verified AI recommendations and routed to ${targetDept.name}.`,
+          notes:
+            params.notes ||
+            (isHumanOverride
+              ? `Human reviewer overrode AI recommendation and routed to ${targetDept.name}.`
+              : `Department Head verified AI recommendations and routed to ${targetDept.name}.`),
         },
       },
     },
     include: DEFAULT_INCLUDE,
   });
 
-  return { ok: true, status: 200, message: 'AI triage verified and complaint allocated.', complaint: formatComplaint(updated) };
+  if (pred?.id) {
+    const overrideNote =
+      params.overrideReason?.trim() ||
+      params.notes?.trim() ||
+      (isHumanOverride
+        ? `Overrode AI (${pred.suggestedDepartment?.name || pred.suggestedDepartmentId || 'Unmapped'}) to ${targetDept.name}`
+        : 'Confirmed AI triage suggestion');
+
+    await prisma.aiPrediction
+      .update({
+        where: { id: pred.id },
+        data: {
+          isRejected: false,
+          ...(isHumanOverride
+            ? {
+                overriddenByUserId: params.verifiedByUserId,
+                overriddenAt: new Date(),
+                overrideReason: overrideNote,
+              }
+            : {}),
+        },
+      })
+      .catch(() => {});
+
+    await appendAiPredictionHistory({
+      complaintId: complaint.id,
+      eventType: isHumanOverride ? AiPredictionEventType.HUMAN_OVERRIDDEN : AiPredictionEventType.HUMAN_CONFIRMED,
+      modelName: 'Human Review',
+      modelVersion: pred.modelVersion || 'human-review-v1',
+      provider: 'human',
+      suggestedCategoryId: finalCategoryId || null,
+      suggestedDepartmentId: params.departmentId,
+      suggestedPriority: finalPriority,
+      confidenceScore: pred.confidenceScore ?? null,
+      detectedLanguage: pred.detectedLanguage ?? complaint.language ?? null,
+      actorUserId: params.verifiedByUserId,
+      notes: overrideNote,
+    });
+  }
+
+    await addAuditLog({
+      actorId: params.verifiedByUserId,
+      actorName: params.verifiedByUserName || 'Staff Reviewer',
+      action: isHumanOverride ? 'AI_TRIAGE_OVERRIDDEN' : 'AI_TRIAGE_CONFIRMED',
+      entityType: 'Complaint',
+      targetId: complaint.id,
+      targetName: complaint.ticketId,
+      metadata: {
+        isHumanOverride,
+        departmentId: params.departmentId,
+        categoryId: finalCategoryId,
+        priority: finalPriority,
+        overrideReason: params.overrideReason ?? null,
+      },
+    }).catch(() => {});
+
+    const refreshed = pred?.id ? await getComplaintById(complaint.id) : null;
+    return {
+      ok: true,
+      status: 200,
+      message: 'AI triage verified and complaint allocated.',
+      complaint: refreshed || formatComplaint(updated),
+    };
 }
 
 export async function reassignComplaintDepartment(params: {
@@ -888,6 +1150,8 @@ export async function reassignComplaintDepartment(params: {
   }
 
   const nextStatus = complaint.status === ComplaintStatus.SUBMITTED ? ComplaintStatus.PENDING_DEPT_REVIEW : complaint.status as ComplaintStatus;
+  const pred = complaint.aiPrediction;
+  const isHumanOverride = Boolean(pred?.suggestedDepartmentId && pred.suggestedDepartmentId !== params.departmentId);
 
   const updated = await prisma.complaint.update({
     where: { id: complaint.id },
@@ -907,7 +1171,47 @@ export async function reassignComplaintDepartment(params: {
     include: DEFAULT_INCLUDE,
   });
 
-  return { ok: true, status: 200, message: 'Department reassigned successfully.', complaint: formatComplaint(updated) };
+  if (pred?.id) {
+    const note = params.notes || `Assigned to department: ${targetDept.name}.`;
+    await prisma.aiPrediction
+      .update({
+        where: { id: pred.id },
+        data: {
+          isRejected: false,
+          ...(isHumanOverride
+            ? {
+                overriddenByUserId: params.reassignedByUserId,
+                overriddenAt: new Date(),
+                overrideReason: note,
+              }
+            : {}),
+        },
+      })
+      .catch(() => {});
+
+    await appendAiPredictionHistory({
+      complaintId: complaint.id,
+      eventType: isHumanOverride ? AiPredictionEventType.HUMAN_OVERRIDDEN : AiPredictionEventType.HUMAN_CONFIRMED,
+      modelName: 'Human Review',
+      modelVersion: pred.modelVersion || 'human-review-v1',
+      provider: 'human',
+      suggestedCategoryId: params.categoryId || pred.suggestedCategoryId || null,
+      suggestedDepartmentId: params.departmentId,
+      suggestedPriority: (updated.priority as PriorityLevel) || null,
+      confidenceScore: pred.confidenceScore ?? null,
+      detectedLanguage: pred.detectedLanguage ?? complaint.language ?? null,
+      actorUserId: params.reassignedByUserId,
+      notes: note,
+    });
+  }
+
+  const refreshed = pred?.id ? await getComplaintById(complaint.id) : null;
+  return {
+    ok: true,
+    status: 200,
+    message: 'Department reassigned successfully.',
+    complaint: refreshed || formatComplaint(updated),
+  };
 }
 
 export async function addEvidenceToComplaint(
@@ -936,7 +1240,7 @@ export async function addEvidenceToComplaint(
     },
   });
 
-  // Update existing AiPrediction rawResponse if present
+  // Update existing AiPrediction rawResponse photoVerification metadata without overwriting classification confidence
   try {
     const existingPrediction = await prisma.aiPrediction.findUnique({ where: { complaintId: complaint.id } });
     if (existingPrediction) {
@@ -944,7 +1248,6 @@ export async function addEvidenceToComplaint(
       await prisma.aiPrediction.update({
         where: { complaintId: complaint.id },
         data: {
-          confidenceScore: verificationResult.confidence,
           rawResponse: {
             ...raw,
             photoVerification: {

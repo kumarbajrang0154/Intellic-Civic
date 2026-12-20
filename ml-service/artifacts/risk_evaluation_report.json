@@ -1,0 +1,40 @@
+{
+  "evaluatedAt": "2026-12-20T06:36:34.282582+00:00",
+  "modelVersion": "m6-ridge-risk-v1.0",
+  "provider": "python-risk-ml",
+  "isSyntheticBenchmark": true,
+  "datasetName": "IntelliCivic Synthetic 16-Week Ward Risk Benchmark (v1.0)",
+  "datasetNote": "16-week synthetic panel (12 train weeks -> 4 strictly held-out future weeks) across 8 ward-category cohorts. Synthetic metrics validate algorithmic correctness and error behavior \u2014 NOT real-world municipal failure accuracy.",
+  "trainRecordCount": 308,
+  "cohortCount": 8,
+  "peakRssMb": 151.02,
+  "meanLatencyMs": 81.01,
+  "p50LatencyMs": 78.11,
+  "forecastValidation4WeekHoldout": {
+    "naivePersistence": {
+      "mae": 2.5,
+      "rmse": 3.464,
+      "smapePct": 12.0
+    },
+    "rollingMean": {
+      "mae": 5.501,
+      "rmse": 6.888,
+      "smapePct": 34.49
+    },
+    "ridgeLagTrend": {
+      "mae": 1.625,
+      "rmse": 2.092,
+      "smapePct": 23.86,
+      "intervalCoveragePct": 100.0
+    }
+  },
+  "riskScoringDiagnostics": {
+    "tierAccuracy": 0.75,
+    "tierMacroF1": 0.775,
+    "highVsLowScoreGap": 39.63,
+    "scoreRange": [
+      18.6,
+      72.0
+    ]
+  }
+}

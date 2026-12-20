@@ -41,3 +41,15 @@ demo-credentials.local.txt
 
 
 .vercel
+
+
+# Python ML Service
+ml-service/.venv/
+ml-service/__pycache__/
+ml-service/**/__pycache__/
+ml-service/.pytest_cache/
+ml-service/artifacts/models/
+ml-service/artifacts/cv_dataset/
+ml-service/artifacts/cv_runs/
+ml-service/artifacts/yolov8n.pt
+yolov8n.pt

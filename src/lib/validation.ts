@@ -86,6 +86,7 @@ export function validateFeedbackInput(body: any): ValidationResult<{ rating: num
 export function validateDuplicateCheckInput(body: any): ValidationResult<{
   title: string;
   description: string;
+  categoryId?: string;
   latitude?: number;
   longitude?: number;
 }> {
@@ -93,7 +94,7 @@ export function validateDuplicateCheckInput(body: any): ValidationResult<{
     return { success: false, error: 'Request body must be a valid JSON object.' };
   }
 
-  const { title, description, latitude, longitude } = body;
+  const { title, description, categoryId, latitude, longitude } = body;
 
   if (!title || typeof title !== 'string' || title.trim().length < 3) {
     return { success: false, error: 'Title is required (min 3 chars).' };
@@ -108,6 +109,7 @@ export function validateDuplicateCheckInput(body: any): ValidationResult<{
     data: {
       title: title.trim(),
       description: description.trim(),
+      categoryId: typeof categoryId === 'string' && categoryId.trim() ? categoryId.trim() : undefined,
       latitude: latitude !== undefined && latitude !== null ? Number(latitude) : undefined,
       longitude: longitude !== undefined && longitude !== null ? Number(longitude) : undefined,
     },

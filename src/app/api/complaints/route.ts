@@ -109,6 +109,7 @@ export async function GET(request: NextRequest) {
           citizenId: undefined,
           citizenName: 'Verified Citizen',
           citizenMobile: undefined,
+          citizen: undefined,
         };
       });
       return NextResponse.json({
@@ -163,6 +164,8 @@ const createComplaintSchema = z
     capturedAt: z.union([z.string(), z.date()]).optional().nullable(),
     language: z.string().optional(),
     mockAiProvider: z.string().optional(),
+    relatedComplaintId: z.string().trim().optional(),
+    linkToClusterId: z.string().trim().optional(),
   })
   .refine(
     (data) => {
@@ -278,6 +281,8 @@ export async function POST(request: NextRequest) {
             ? validData.language.trim().toLowerCase().slice(0, 2)
             : undefined,
         mockAiProvider,
+        relatedComplaintId: validData.relatedComplaintId,
+        linkToClusterId: validData.linkToClusterId,
       });
 
       return NextResponse.json(newComplaint, { status: 201 });

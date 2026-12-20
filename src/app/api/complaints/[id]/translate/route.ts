@@ -22,7 +22,7 @@ export async function POST(
       'ADMIN',
       'SUPER_ADMIN',
       'DEPARTMENT_HEAD',
-      'OFFICER',
+      'DEPARTMENT_OFFICER',
       'FIELD_WORKER',
     ]);
     if (staffAuth.authorized) {

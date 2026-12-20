@@ -965,7 +965,7 @@ export async function verifyComplaintPhoto(
   category: string,
 ): Promise<PhotoVerificationResult> {
   const mockFile = path.join(process.cwd(), '.gemini-mock.json');
-  if (fs.existsSync(mockFile)) {
+  if (process.env.NODE_ENV !== 'production' && fs.existsSync(mockFile)) {
     try {
       const mockRaw = fs.readFileSync(mockFile, 'utf8');
       const mock = JSON.parse(mockRaw);
@@ -1044,9 +1044,9 @@ export async function classifyComplaintRouting(
 ): Promise<ComplaintRoutingResult> {
   const fallback = fallbackKeywordRouting(complaintTitle, complaintDescription, hintLang);
 
-  // Check for test mock config (.gemini-mock.json)
+  // Check for test mock config (.gemini-mock.json) in non-production only
   const mockFile = path.join(process.cwd(), '.gemini-mock.json');
-  if (fs.existsSync(mockFile)) {
+  if (process.env.NODE_ENV !== 'production' && fs.existsSync(mockFile)) {
     try {
       const mockRaw = fs.readFileSync(mockFile, 'utf8');
       const mock = JSON.parse(mockRaw);
@@ -1377,7 +1377,7 @@ export interface ComplaintTranslationAiResult {
   titleTranslated: string;
   descriptionTranslated: string;
   targetLanguage: SupportedTranslationLanguage;
-  provider: 'gemini' | 'fallback';
+  provider: 'gemini' | 'groq' | 'fallback';
   fallbackTriggered: boolean;
 }
 
@@ -1389,7 +1389,7 @@ const LANGUAGE_LABELS: Record<SupportedTranslationLanguage, string> = {
 
 /**
  * Translates civic complaint title and description into English (`en`), Hindi (`hi`), or Tamil (`ta`),
- * falling back cleanly without failing if the AI provider is unconfigured or unavailable.
+ * using Gemini -> Groq failover and falling back cleanly if AI providers are unconfigured/unavailable.
  */
 export async function translateComplaintTextsWithAi(params: {
   title: string;
@@ -1398,9 +1398,59 @@ export async function translateComplaintTextsWithAi(params: {
 }): Promise<ComplaintTranslationAiResult> {
   const cleanTitle = params.title.trim();
   const cleanDesc = params.description.trim();
+  const targetLabel = LANGUAGE_LABELS[params.targetLanguage];
+
+  const tryGroqTranslate = async (): Promise<ComplaintTranslationAiResult | null> => {
+    if (!getGroqApiKey()) return null;
+    const groqPayload = {
+      model: getGroqModel(),
+      messages: [
+        {
+          role: 'system',
+          content: 'You translate municipal civic complaints cleanly and return strict JSON only.',
+        },
+        {
+          role: 'user',
+          content: [
+            `Translate this municipal civic complaint accurately into ${targetLabel}. Preserve ticket numbers, road names, and meaning concisely.`,
+            `Return JSON: {"titleTranslated": "...", "descriptionTranslated": "..."}`,
+            `Title: ${cleanTitle.slice(0, 220)}`,
+            `Description: ${cleanDesc.slice(0, 1200)}`,
+          ].join('\n'),
+        },
+      ],
+      response_format: { type: 'json_object' },
+    };
+    const json = await callGroqChatCompletions(groqPayload, 10000);
+    const parsed = JSON.parse(json?.choices?.[0]?.message?.content || '{}');
+    return {
+      titleTranslated:
+        typeof parsed.titleTranslated === 'string' && parsed.titleTranslated.trim()
+          ? parsed.titleTranslated.trim()
+          : cleanTitle,
+      descriptionTranslated:
+        typeof parsed.descriptionTranslated === 'string' && parsed.descriptionTranslated.trim()
+          ? parsed.descriptionTranslated.trim()
+          : cleanDesc,
+      targetLanguage: params.targetLanguage,
+      provider: 'groq',
+      fallbackTriggered: false,
+    };
+  };
+
+  if (getActiveAiProvider() === 'groq') {
+    try {
+      const res = await tryGroqTranslate();
+      if (res) return res;
+    } catch {}
+  }
 
   const genAI = getGeminiClient();
   if (!genAI) {
+    try {
+      const res = await tryGroqTranslate();
+      if (res) return res;
+    } catch {}
     return {
       titleTranslated: cleanTitle,
       descriptionTranslated: cleanDesc,
@@ -1426,7 +1476,6 @@ export async function translateComplaintTextsWithAi(params: {
       },
     });
 
-    const targetLabel = LANGUAGE_LABELS[params.targetLanguage];
     const prompt = [
       `Translate this municipal civic complaint accurately into ${targetLabel}. Preserve ticket numbers, road names, and meaning concisely.`,
       `Title: ${cleanTitle.slice(0, 220)}`,
@@ -1458,8 +1507,14 @@ export async function translateComplaintTextsWithAi(params: {
     reportGeminiFallback({
       status: sanitized.status,
       reason: sanitized.message,
-      failoverTarget: 'fallback',
+      failoverTarget: getGroqApiKey() ? 'groq' : 'fallback',
     });
+    if (shouldFailover(sanitized.status)) {
+      try {
+        const res = await tryGroqTranslate();
+        if (res) return res;
+      } catch {}
+    }
     return {
       titleTranslated: cleanTitle,
       descriptionTranslated: cleanDesc,

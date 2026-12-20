@@ -42,7 +42,7 @@ export interface TranslatedComplaintOutput {
   title: string;
   description: string;
   cached: boolean;
-  provider: 'cache' | 'gemini' | 'fallback';
+  provider: 'cache' | 'gemini' | 'groq' | 'fallback';
 }
 
 export async function translateComplaintToTargetLanguage(
@@ -143,8 +143,8 @@ export async function translateComplaintToTargetLanguage(
     targetLanguage,
   });
 
-  // Cache translated result in DB when Gemini succeeded
-  if (translated.provider === 'gemini') {
+  // Cache translated result in DB when Gemini or Groq succeeded
+  if (translated.provider === 'gemini' || translated.provider === 'groq') {
     if (targetLanguage === 'en') {
       await db.complaint
         .update({

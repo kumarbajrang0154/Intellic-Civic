@@ -16,7 +16,7 @@ export async function POST(
   { params }: { params: { id: string } },
 ) {
   try {
-    const auth = await requireStaff(['ADMIN', 'SUPER_ADMIN', 'DEPARTMENT_HEAD', 'OFFICER']);
+    const auth = await requireStaff(['ADMIN', 'SUPER_ADMIN', 'DEPARTMENT_HEAD', 'DEPARTMENT_OFFICER']);
     if (!auth.authorized) {
       return auth.response;
     }

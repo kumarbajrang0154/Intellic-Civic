@@ -123,6 +123,7 @@ const SUPER_ADMIN_NAV: NavSection[] = [
         children: [
           { type: 'leaf', title: 'Processing Logs', href: '/admin/ai/logs' },
           { type: 'leaf', title: 'Classification', href: '/admin/ai/classification' },
+          { type: 'leaf', title: 'Duplicate Clusters', href: '/admin/ai/duplicates' },
           { type: 'leaf', title: 'AI Performance', href: '/admin/ai/performance' },
         ],
       },
@@ -132,6 +133,8 @@ const SUPER_ADMIN_NAV: NavSection[] = [
     label: 'INSIGHTS',
     items: [
       { type: 'leaf', title: 'Analytics & Reports', href: '/admin/analytics', icon: BarChart3 },
+      { type: 'leaf', title: 'Geo-Spatial Intelligence', href: '/admin/analytics/geo', icon: Globe },
+      { type: 'leaf', title: 'Predictive Risk', href: '/admin/analytics/risk', icon: AlertTriangle },
       { type: 'leaf', title: 'Department Performance', href: '/admin/reports', icon: ClipboardList },
       { type: 'leaf', title: 'Scheduled Exports', href: '/admin/reports/exports', icon: Download },
       { type: 'leaf', title: 'SLA Escalations', href: '/admin/sla', icon: AlertTriangle },
@@ -161,6 +164,8 @@ const DEPT_HEAD_NAV: NavSection[] = [
     label: 'MY DEPARTMENT',
     items: [
       { type: 'leaf', title: 'Department Queue', href: '/dept-head/complaints', icon: ClipboardList },
+      { type: 'leaf', title: 'Geo Hotspots', href: '/dept-head/geo', icon: MapPin },
+      { type: 'leaf', title: 'Predictive Risk', href: '/dept-head/risk', icon: AlertTriangle },
       { type: 'leaf', title: 'SLA Escalations', href: '/dept-head/sla', icon: AlertTriangle },
       { type: 'leaf', title: 'AI Suggestions', href: '/dept-head/ai-suggestions', icon: Sparkles },
       { type: 'leaf', title: 'Team Roster', href: '/dept-head/team', icon: Users },
@@ -297,6 +302,9 @@ function getPageTitle(pathname: string, _role: UserRole): string {
   if (pathname.startsWith('/admin/security')) return 'Security & Access Logs';
   if (pathname.startsWith('/admin/reports/exports')) return 'Scheduled Report Exports';
   if (pathname.startsWith('/admin/reports')) return 'Department Performance Reports';
+  if (pathname.startsWith('/admin/analytics/risk') || pathname.startsWith('/dept-head/risk')) {
+    return 'Predictive Civic Risk Intelligence';
+  }
   if (pathname.startsWith('/admin/sla') || pathname.startsWith('/dept-head/sla')) {
     return 'SLA Escalations';
   }

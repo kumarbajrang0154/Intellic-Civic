@@ -40,12 +40,13 @@ export default function AiClassificationPage() {
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-800 mb-1">
-                Category-based AI Classification
+                Hybrid ML + Multilingual Civic Classification Engine
               </h2>
               <p className="text-sm text-slate-500 max-w-2xl">
-                The IntelliCivic AI engine uses complaint categories to automatically classify
-                incoming citizen reports, suggest the correct department, and assign priority
-                levels. Managing categories here directly affects AI prediction accuracy.
+                Module 1 combines a CPU-friendly Scikit-learn TF-IDF (word + character n-gram) classifier,
+                deterministic safety/priority hazard rules, Hinglish/Hindi/Tamil normalization, Linear SHAP
+                feature attribution, and optional Gemini/Groq failover. All predictions and overrides are
+                audited in prediction history.
               </p>
               <div className="mt-4 flex gap-3 flex-wrap">
                 <Link href="/admin/categories">
@@ -54,8 +55,14 @@ export default function AiClassificationPage() {
                     Manage Categories
                   </Button>
                 </Link>
+                <Link href="/admin/triage">
+                  <Button variant="outline" size="sm">Open Triage Queue →</Button>
+                </Link>
                 <Link href="/admin/ai/performance">
                   <Button variant="outline" size="sm">View AI Performance →</Button>
+                </Link>
+                <Link href="/admin/ai/logs">
+                  <Button variant="outline" size="sm">View Prediction Logs →</Button>
                 </Link>
               </div>
             </div>
