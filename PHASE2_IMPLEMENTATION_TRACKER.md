@@ -24,4 +24,11 @@
 ---
 
 ## Pre-Existing Phase 1 Risks Tracked Outside Current Module Scope
-- Unauthenticated auth helper endpoints (`/api/auth/google-login`, `/api/auth/exchange-code`, `/api/auth/set-session`) and `/api/complaints/[id]/evidence` citizen ownership check remain tracked outside completed modules (`before-after-verification-service.ts` Prisma bugs resolved in Module 4; `material-cost-service.ts` Prisma bugs resolved in Module 9).
+- **Resolved (2026-12-23 Security Hardening Patch):**
+  - `POST /api/auth/google-login`: now requires a cryptographically verified Google `idToken` (`jose` JWKS + `issuer` + `audience` + `email_verified === true`) and ignores unverified raw body claims.
+  - `GET /api/auth/google/callback`: fails closed on missing or mismatched `oauth_state` CSRF cookie/param (and clears the cookie on redirect).
+  - `POST /api/auth/exchange-code`: permanently disabled with HTTP `410 Gone` (OAuth exchanges strictly server-side in `GET /api/auth/google/callback`).
+  - `POST /api/auth/set-session`: cryptographically verifies both `accessToken` and `refreshToken` (`sub` match, `type === 'refresh'`, rejects unsigned `.signature` / `.sig` tokens, clamps cookie `maxAge` to token `exp`).
+  - `POST /api/complaints/[id]/evidence`: enforces strict citizen ownership (`BEFORE` stage only), staff role/scope checks (`DEPARTMENT_OFFICER` assigned, `DEPARTMENT_HEAD` dept match, `FIELD_WORKER` assigned, `ADMIN` mun match), safe URL schemes, and real uploader attribution (`uploadedByUserId` / `uploadedByName`).
+- **Minor Remaining Notes:**
+  - Legacy `e2e/staff-credentials-auth.spec.ts` and `e2e/staff-permanent-delete.spec.ts` previously posted unverified raw `{ email, email_verified: true }` directly to `/api/auth/google-login` and will return `401` unless updated to use signed tokens or mock OAuth.

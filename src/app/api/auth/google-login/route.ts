@@ -1,53 +1,102 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   issueTwoFactorChallengeIfRequired,
   TWO_FACTOR_CHALLENGE_COOKIE,
   TWO_FACTOR_CHALLENGE_MAX_AGE_SEC,
 } from '@/lib/admin-2fa-gate';
-import prisma from '@/lib/prisma';
 import { createJwtToken } from '@/lib/auth-jwt';
 import { getPortalRouteForRole } from '@/lib/portal-routes';
-import { addUser, ensureSuperAdminUser, getUserByEmail, isSuperAdminEmail } from '@/lib/staff-dept-store';
+import prisma from '@/lib/prisma';
+import { checkRateLimit, rateLimitErrorResponse } from '@/lib/rate-limit';
+import {
+  addUser,
+  ensureSuperAdminUser,
+  getUserByEmail,
+  isSuperAdminEmail,
+} from '@/lib/staff-dept-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const GOOGLE_JWKS = createRemoteJWKSet(
+  new URL('https://www.googleapis.com/oauth2/v3/certs'),
+);
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const email = (body.email || '').trim().toLowerCase();
-    const googleName = (body.name || '').trim();
-    const googleId = body.googleId || body.sub || null;
-    const emailVerified = body.email_verified ?? body.emailVerified;
+    const rateLimit = await checkRateLimit(req, 'auth');
+    if (!rateLimit.success) {
+      return rateLimitErrorResponse(rateLimit);
+    }
 
-    if (!email) {
+    const body = await req.json().catch(() => null);
+    const idToken =
+      typeof body?.idToken === 'string' && body.idToken.trim()
+        ? body.idToken.trim()
+        : typeof body?.credential === 'string' && body.credential.trim()
+          ? body.credential.trim()
+          : '';
+
+    // Never trust client-supplied email/email_verified claims without a cryptographically verified Google ID token.
+    if (!idToken) {
       return NextResponse.json(
-        { statusCode: 400, message: 'Google account email is required' },
-        { status: 400 },
+        {
+          statusCode: 401,
+          message:
+            'A verified Google ID token is required. Use /api/auth/google for OAuth sign-in.',
+        },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 
-    // Require email_verified === true to prevent unverified email impersonation
-    if (emailVerified !== true) {
+    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    if (!googleClientId) {
+      return NextResponse.json(
+        { statusCode: 503, message: 'Google authentication is not configured.' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    let claims: Record<string, unknown>;
+    try {
+      const verified = await jwtVerify(idToken, GOOGLE_JWKS, {
+        issuer: ['https://accounts.google.com', 'accounts.google.com'],
+        audience: googleClientId,
+      });
+      claims = verified.payload as Record<string, unknown>;
+    } catch {
+      return NextResponse.json(
+        { statusCode: 401, message: 'Invalid or expired Google ID token.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    const email =
+      typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+    const googleName = typeof claims.name === 'string' ? claims.name.trim() : '';
+    const googleId = typeof claims.sub === 'string' ? claims.sub.trim() : null;
+    const emailVerified = claims.email_verified === true;
+
+    if (!email || !emailVerified) {
       return NextResponse.json(
         { statusCode: 401, message: 'Google email address is not verified.' },
-        { status: 401 },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 
     let user;
 
     if (isSuperAdminEmail(email)) {
-      user = await ensureSuperAdminUser(email, googleName || 'Bajrang Kumar (Super Admin)');
+      user = await ensureSuperAdminUser(email, googleName || 'Super Admin');
     } else {
       user = await getUserByEmail(email);
     }
 
     if (!user) {
-      // New user registering via Google
       user = await addUser({
         name: googleName || email.split('@')[0],
-        email: email,
+        email,
         role: null,
         departmentId: null,
         isAuthorized: false,
@@ -60,18 +109,21 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const res = NextResponse.json({
-        success: false,
-        status: 'PENDING',
-        message: 'Your Google staff account has been registered and is awaiting approval by Super Admin.',
-        redirectUrl: '/pending-approval',
-      });
+      const res = NextResponse.json(
+        {
+          success: false,
+          status: 'PENDING',
+          message:
+            'Your Google staff account has been registered and is awaiting approval by Super Admin.',
+          redirectUrl: '/pending-approval',
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
       res.cookies.delete('ic_access_token');
       res.cookies.delete('ic_refresh_token');
       return res;
     }
 
-    // Existing staff row found: link googleId and preserve role/department/municipality
     if (googleId && user.googleId !== googleId) {
       await prisma.user.update({
         where: { id: user.id },
@@ -79,7 +131,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Respect archived / soft-deleted state
     if (user.deletedAt !== null) {
       const res = NextResponse.json(
         {
@@ -88,14 +139,13 @@ export async function POST(req: NextRequest) {
           message: 'Your staff account has been archived. Contact Super Admin.',
           redirectUrl: '/denied',
         },
-        { status: 403 },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
       );
       res.cookies.delete('ic_access_token');
       res.cookies.delete('ic_refresh_token');
       return res;
     }
 
-    // Respect suspended state
     if (user.isSuspended) {
       const res = NextResponse.json(
         {
@@ -104,21 +154,24 @@ export async function POST(req: NextRequest) {
           message: 'Your staff account has been suspended. Contact Super Admin.',
           redirectUrl: '/denied',
         },
-        { status: 403 },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
       );
       res.cookies.delete('ic_access_token');
       res.cookies.delete('ic_refresh_token');
       return res;
     }
 
-    // Respect unauthorized state
     if (!user.isAuthorized) {
-      const res = NextResponse.json({
-        success: false,
-        status: 'PENDING',
-        message: 'Your staff account is awaiting authorization and role assignment by Super Admin.',
-        redirectUrl: '/pending-approval',
-      });
+      const res = NextResponse.json(
+        {
+          success: false,
+          status: 'PENDING',
+          message:
+            'Your staff account is awaiting authorization and role assignment by Super Admin.',
+          redirectUrl: '/pending-approval',
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
       res.cookies.delete('ic_access_token');
       res.cookies.delete('ic_refresh_token');
       return res;
@@ -164,19 +217,22 @@ export async function POST(req: NextRequest) {
 
     const targetPortal = getPortalRouteForRole(user.role);
 
-    const response = NextResponse.json({
-      success: true,
-      status: 'AUTHORIZED',
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        departmentId: user.departmentId,
-        googleId: googleId || user.googleId || null,
+    const response = NextResponse.json(
+      {
+        success: true,
+        status: 'AUTHORIZED',
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          departmentId: user.departmentId,
+          googleId: googleId || user.googleId || null,
+        },
+        redirectUrl: targetPortal,
       },
-      redirectUrl: targetPortal,
-    });
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
 
     response.cookies.set('ic_access_token', accessToken, {
       httpOnly: true,
@@ -195,10 +251,10 @@ export async function POST(req: NextRequest) {
     });
 
     return response;
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { statusCode: 500, message: 'Google authentication failed', error: error.message },
-      { status: 500 },
+      { statusCode: 500, message: 'Google authentication failed.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 }

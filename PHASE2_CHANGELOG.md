@@ -214,3 +214,16 @@
 - Executed full live **UNDERSTAND → DETECT → ANALYZE → PREDICT → OPTIMIZE → RESOLVE → MEASURE** E2E journey across Modules 1–9 on one co-loaded FastAPI worker + Neon PostgreSQL test branch (`1/1` passed in `2.6m`, full FK-safe cleanup, final co-loaded RSS `858.36 MB`).
 - Verified `pytest` (`32/32`, `16.57s`), `prisma migrate status` (`16/16` migrations up to date), live HTTP RBAC security matrix (`23/23` checks: `8` unauth `401`, `2` public `200`, `13` role `403`), secret scan clean, and zero leftover `TODO`/`FIXME`/`HACK`/`console.log(` across all 9 Phase 2 services.
 - Note: Modules 7–9 + Step 10 documentation updates remain local uncommitted (awaiting push approval); Modules 1–6 are pushed on `origin/main` at `1f58900`.
+
+
+---
+
+## [Security Hardening — Pre-Existing Phase 1 Auth & Evidence Routes] — 2026-12-23
+*(Note: Modules 7–9 + Step 10 docs were pushed to `origin/main` at `59013ef`; this security patch is currently local uncommitted.)*
+### Security Fixed
+- `src/app/api/auth/google-login/route.ts`: Replaced unverified raw body `email`/`email_verified` trust with cryptographic Google ID token verification (`jose` `createRemoteJWKSet` against Google JWKS, `issuer` & `audience` checks, `email_verified === true`), added `auth` rate limiting, and removed internal error string leakage.
+- `src/app/api/auth/exchange-code/route.ts`: Permanently disabled legacy unverified `code_<email>` minting (`410 Gone`).
+- `src/app/api/auth/set-session/route.ts`: Added `auth` rate limiting, explicit rejection of `.signature`/`.sig` unsigned tokens, cryptographic verification of both `accessToken` and `refreshToken` (`sub` match + `type === 'refresh'` + expiry check), and cookie `maxAge` clamped strictly to token `exp`.
+- `src/lib/evidence-auth.ts` & `src/app/api/complaints/[id]/evidence/route.ts`: Enforced DB-verified authentication, Zod schema & safe URL validation (`https:`, local `/`, `data:image/*`), citizen ownership (`BEFORE` stage only), staff role/scope checks (supporting legitimate assigned officer uploads cleanly), and real uploader attribution via `src/lib/complaints-store.ts`.
+- `src/app/api/auth/google/callback/route.ts`: Changed OAuth CSRF guard to fail closed when `oauth_state` cookie or `state` query parameter is missing or mismatched (and clears `oauth_state` on failure redirect).
+- Added `tests/unit/phase1-security-hardening.spec.ts` (`5/5` passed).

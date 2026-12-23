@@ -1216,7 +1216,13 @@ export async function reassignComplaintDepartment(params: {
 
 export async function addEvidenceToComplaint(
   complaintId: string,
-  evidenceData: { imageUrl: string; stage?: 'BEFORE' | 'DURING' | 'AFTER' },
+  evidenceData: {
+    imageUrl: string;
+    stage?: 'BEFORE' | 'DURING' | 'AFTER';
+    uploadedByUserId?: string | null;
+    uploadedByName?: string | null;
+    notes?: string;
+  },
 ): Promise<ComplaintEvidence | null> {
   const complaint = await getComplaintById(complaintId);
   if (!complaint) return null;
@@ -1228,15 +1234,19 @@ export async function addEvidenceToComplaint(
     complaint.category?.name || 'General',
   );
 
+  const aiNote = verificationResult.reasoning
+    ? `[AI Photo Verification: ${verificationResult.verified ? 'VERIFIED' : 'UNVERIFIED'} (Confidence: ${Math.round(verificationResult.confidence * 100)}%)] ${verificationResult.reasoning}`
+    : '';
+  const combinedNotes = [evidenceData.notes?.trim(), aiNote].filter(Boolean).join('\n');
+
   const newEv = await prisma.evidence.create({
     data: {
       complaintId: complaint.id,
       stage: (evidenceData.stage as EvidenceStage) || EvidenceStage.BEFORE,
       imageUrl: evidenceData.imageUrl,
-      uploadedByUserId: complaint.citizenId,
-      notes: verificationResult.reasoning
-        ? `[AI Photo Verification: ${verificationResult.verified ? 'VERIFIED' : 'UNVERIFIED'} (Confidence: ${Math.round(verificationResult.confidence * 100)}%)] ${verificationResult.reasoning}`
-        : undefined,
+      uploadedByUserId: evidenceData.uploadedByUserId ?? complaint.citizenId,
+      uploadedByName: evidenceData.uploadedByName ?? null,
+      notes: combinedNotes || undefined,
     },
   });
 

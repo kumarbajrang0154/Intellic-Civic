@@ -28,10 +28,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL('/login/staff?error=google_cancelled', frontendUrl));
   }
 
-  // Validate state against CSRF if state cookie was set
-  if (cookieState && state && state !== cookieState) {
-    console.warn('[SECURITY] Google OAuth CSRF state mismatch detected.');
-    return NextResponse.redirect(new URL('/login/staff?error=csrf_detected', frontendUrl));
+  // Fail closed on missing or mismatched OAuth CSRF state (initiate route always sets oauth_state cookie)
+  if (!cookieState || !state || state !== cookieState) {
+    console.warn('[SECURITY] Google OAuth CSRF state missing or mismatched.');
+    const csrfRes = NextResponse.redirect(new URL('/login/staff?error=csrf_detected', frontendUrl));
+    csrfRes.cookies.delete('oauth_state');
+    return csrfRes;
   }
 
   try {

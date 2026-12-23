@@ -346,3 +346,14 @@ Two real defects were caught and fixed during Module 5 verification before signi
 | **Co-Loaded ML Memory Footprint** | Single Python FastAPI worker (M1–M8 loaded & executed) | **`613.37 MB` initial → `858.36 MB` final RSS** | Safe on 8 GB RAM CPU hosts when run without concurrent `next build` processes. |
 
 *(Prior suite baselines from final build remain green: `tsc --noEmit` `0` errors, `next lint` `0` errors, `next build` `exit 0`, offline unit suites `186/186`, M2–M9 Chrome UI `15/15`, and Phase 1 + M1 Chrome regression `17/17`.)*
+
+---
+
+## Pre-Existing Phase 1 Security Hardening Verification (2026-12-23)
+
+| Suite / Check | Target | Result | Details |
+|---|---|---|---|
+| **TypeScript / ESLint / Build** | Full repo | **0 Errors / Exit `0` (`1m7s`)** | Clean `tsc --noEmit`, `next lint`, and `next build` with zero warnings in touched files. |
+| **Security Unit Suite** | `tests/unit/phase1-security-hardening.spec.ts` | **5 / 5 Passed** | Covers `google/callback` missing/mismatched CSRF `oauth_state`, `exchange-code` `410`, `google-login` spoof/forged rejection, `set-session` unsigned/mismatched/valid pairs, and `evidence-auth.ts` ownership + stage + URL scheme checks. |
+| **Live HTTP + Neon Security Suite** | `scratch/pw-p1-sec-live.config.js` on `next start -p 3000` | **8 / 8 Live Checks Passed (`29.4s`)** | `410` `exchange-code`, `401` spoofed `google-login`, `401` unsigned `set-session`, `401` unauth evidence, `403` cross-citizen IDOR, `403` citizen `AFTER` spoof, `400` `javascript:` URL, `403` unassigned officer (`0` rows injected, full DB cleanup). |
+| **Phase 1 + M1 Chrome Regression** | `pw-local-chrome.config.ts` | **17 / 17 Passed (`27.8s`)** | Zero regressions across Phase 1 & M1 flows. |
