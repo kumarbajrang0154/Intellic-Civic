@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   BarChart3,
@@ -104,6 +105,12 @@ export default function AdminDepartmentReportsPage() {
           description="Average resolution time, open pending volume, and repeat complaint rates per department (Admin & Super Admin only)"
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/admin/governance"
+                className="inline-flex items-center justify-center h-11 sm:h-9 px-3 rounded-md border border-[#E5E2D9] bg-white text-xs font-semibold text-[#3468A1] hover:bg-[#F2EFE6]"
+              >
+                Governance Intelligence
+              </Link>
               <Button
                 type="button"
                 variant="outline"

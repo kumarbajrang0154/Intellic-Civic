@@ -1,0 +1,80 @@
+{
+  "evaluatedAt": "2026-12-21T16:24:11.767070+00:00",
+  "modelVersion": "m8-ortools-routing-v1.0",
+  "solverBackend": "python-ortools-routing",
+  "isSyntheticBenchmark": true,
+  "datasetName": "IntelliCivic Synthetic Multi-Stop Field Routing Benchmark (v1.0)",
+  "scenarioCount": 4,
+  "peakRssMb": 146.26,
+  "meanLatencyMs": 353,
+  "p50LatencyMs": 352.0,
+  "aggregateComparison": {
+    "fifoInputOrder": {
+      "avgDistanceKm": 52.49,
+      "avgEstMinutes": 143
+    },
+    "nearestNeighborHeuristic": {
+      "avgDistanceKm": 24.41
+    },
+    "ortoolsGuidedLocalSearch": {
+      "avgDistanceKm": 22.86,
+      "avgEstMinutes": 62.8,
+      "avgReductionVsFifoPct": 56.5,
+      "avgReductionVsNearestNeighborPct": 6.4
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "zigzag_8_stops_open",
+      "mode": "distance",
+      "stops": 8,
+      "returnToOrigin": false,
+      "fifoDistanceKm": 61.61,
+      "nearestNeighborDistanceKm": 32.28,
+      "ortoolsDistanceKm": 29.68,
+      "distanceSavedVsFifoPct": 51.8,
+      "fifoEstMinutes": 168,
+      "ortoolsEstMinutes": 80,
+      "inferenceMs": 356
+    },
+    {
+      "scenario": "round_trip_depot_10_stops",
+      "mode": "distance",
+      "stops": 10,
+      "returnToOrigin": true,
+      "fifoDistanceKm": 109.42,
+      "nearestNeighborDistanceKm": 41.32,
+      "ortoolsDistanceKm": 39.92,
+      "distanceSavedVsFifoPct": 63.5,
+      "fifoEstMinutes": 298,
+      "ortoolsEstMinutes": 110,
+      "inferenceMs": 352
+    },
+    {
+      "scenario": "clustered_ward_corridor_6_stops",
+      "mode": "distance",
+      "stops": 6,
+      "returnToOrigin": false,
+      "fifoDistanceKm": 15.52,
+      "nearestNeighborDistanceKm": 3.55,
+      "ortoolsDistanceKm": 3.56,
+      "distanceSavedVsFifoPct": 77.1,
+      "fifoEstMinutes": 42,
+      "ortoolsEstMinutes": 12,
+      "inferenceMs": 352
+    },
+    {
+      "scenario": "priority_weighted_7_stops",
+      "mode": "priority",
+      "stops": 7,
+      "returnToOrigin": false,
+      "fifoDistanceKm": 23.42,
+      "nearestNeighborDistanceKm": 20.51,
+      "ortoolsDistanceKm": 18.28,
+      "distanceSavedVsFifoPct": 21.9,
+      "fifoEstMinutes": 64,
+      "ortoolsEstMinutes": 49,
+      "inferenceMs": 352
+    }
+  ]
+}

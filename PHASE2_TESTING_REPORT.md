@@ -237,3 +237,112 @@ Two real defects were caught and fixed during Module 5 verification before signi
 4. **Verify RBAC & Offline Fallback**:
    - Confirm `DEPARTMENT_HEAD` sees `Locked to Your Department`; `CITIZEN`/`FIELD_WORKER`/`DEPARTMENT_OFFICER` receive `403`.
    - Stop `ml-service` and click **Recompute** -> confirm seamless `ts-risk-fallback` (`damped-moving-avg`) output with zero crash.
+
+
+---
+
+## Module 7 Final Execution Results (Post-Final-Edit Verification — 2026-12-21)
+
+| Check / Suite | Scope | Command | Result | Notes / Honest Scope Boundaries |
+|---|---|---|---|---|
+| **Offline OR-Tools CP-SAT Benchmark** | 4 synthetic dispatch scenarios vs. FIFO baseline | `PYTHONPATH=ml-service ml-service/.venv/bin/python3 ml-service/train_evaluate_allocation.py` | **4/4 `OPTIMAL` (`-82.2%` dist, `100%` critical, `7.5 ms` P50)** | `peakRssMb=168.93 MB`; spread `2.25 -> 1.50`, grouping `8.3% -> 75.0%`, est hrs `7.10h -> 6.85h` (heuristic, no live traffic). |
+| **Python Pytest Suite (M1–M7)** | All 7 engine test suites incl. `test_allocation_engine.py` | `PYTHONPATH=ml-service ml-service/.venv/bin/pytest ml-service/tests/ -v` | **28 / 28 Passed (14.35s)** | Verifies empty/infeasible handling, availability/dept hard rules, priority defense, and FastAPI endpoint. |
+| **TypeScript Typecheck** | Full Next.js codebase | `node ./node_modules/typescript/bin/tsc --noEmit` | **Passed (0 errors)** | Zero errors across Module 7 service, API, UI, and tests. |
+| **ESLint Check** | Full Next.js codebase | `node ./node_modules/next/dist/bin/next lint` | **Passed (0 errors, 11 pre-existing warnings)** | Zero new warnings. |
+| **Next.js Production Build** | Full static & dynamic bundle | `node ./node_modules/next/dist/bin/next build` | **Passed (exit 0, 3m50s)** | Built `/admin/allocation`, `/dept-head/allocation`, `/officer/allocation`, and `/api/admin/allocation`. |
+| **Playwright Offline Unit Suites** | 32 unit spec files incl. `module7-resource-allocation.spec.ts` (`3/3`) & legacy `smart-assignment-service.spec.ts` | `playwright test -c playwright.unit.config.ts <32 files>` | **173 / 173 Passed (10.4s)** | Covers Zod bounds, capacity/availability/priority defense, and strict role/officer scoping. |
+| **Modules 2–7 Chrome UI Regression** | `verify-module2-ui` through `verify-module7-ui` | `pw-ui-m7-all.config.js` against `next start -p 3000` | **11 / 11 Passed (10.0s)** | Verified optimize proposal, unassigned warning, selective apply (`PARTIALLY APPLIED`), officer worker-scope badge, and zero `pageerror`s. |
+| **Phase 1 + M1 Chrome Regression** | `ai-fallback-ui`, `department-head`, `task8-phase1-browser`, `task8-phase1-verification` | `pw-local-chrome.config.ts` against `next start -p 3000` | **17 / 17 Passed (28.7s)** | Zero regressions across Phase 1 and Module 1 workflows. |
+| **Live FastAPI OR-Tools + Neon DB Roundtrip** | Ephemeral Uvicorn (`127.0.0.1:8017`) + temp dept/workers/tasks + human-approved apply + `AuditLog` + RBAC | `verify-module7-live.spec.ts` against Neon non-production branch | **1 / 1 Passed (1.8m)** | Co-loaded FastAPI RSS `604.74 MB`; `baselineSpread=2 -> optimizedSpread=0`, zero auto-assignment before `PATCH`, both tasks assigned to free worker after approval, `AuditLog` verified, `CITIZEN` denied `403`, full cleanup. |
+| **Neon Test DB Migration** | `ResourceAllocationPlan` table | `prisma migrate deploy` | **Applied cleanly (16 total)** | Migration `20261221161000_module7_resource_allocation` live on Neon test branch. |
+
+---
+
+## Module 7 Manual Testing Guide
+
+1. **Start Python ML Service (`ml-service`)** (`ML_SERVICE_URL=http://127.0.0.1:8001`):
+   Confirm `GET http://127.0.0.1:8001/health` returns `"allocationVersion": "m7-ortools-cpsat-v1.0"`.
+2. **Open Allocation Workspace (`/admin/allocation`, `/dept-head/allocation`, or `/officer/allocation`)**:
+   - Choose optional **Department Scope** (Admins), **Max Tasks / Worker**, and **Queue Batch Size**.
+   - Click **Generate Optimal Plan** and verify status is `PROPOSED` (zero complaints assigned automatically).
+   - Inspect **Load Spread (`baseline -> optimized`)**, **Est. Travel Distance**, **Projected Field Worker Workload Balance** bars, and any **Unassigned / Capacity-Constrained Tasks**.
+3. **Human Approval & Apply**:
+   - Uncheck any row you wish to hold back and click **Apply Selected (`N`)**.
+   - Verify checked complaints transition to `ASSIGNED` in DB and plan status updates to `PARTIALLY APPLIED` or `APPLIED`.
+4. **Verify RBAC & Offline Fallback**:
+   - Confirm `DEPARTMENT_OFFICER` sees `Assigned Field Workers Only`; `CITIZEN`/`FIELD_WORKER` receive `403`.
+   - Stop `ml-service` and generate a plan -> confirm seamless fallback to `ts-balanced-greedy`.
+
+
+---
+
+## Module 8 Final Execution Results (Post-Final-Edit Verification — 2026-12-21)
+
+| Check / Suite | Scope | Command | Result | Notes / Honest Scope Boundaries |
+|---|---|---|---|---|
+| **Offline OR-Tools Routing Benchmark** | 4 synthetic multi-stop routes (open, round-trip, clustered, priority) | `PYTHONPATH=ml-service ml-service/.venv/bin/python3 ml-service/train_evaluate_routing.py` | **`-56.5%` vs FIFO, `-6.4%` vs NN (`352 ms` P50)** | `peakRssMb=146.26 MB`; `52.49 -> 22.86 km`, `143.0 -> 62.8 min` (simulated, no live traffic). |
+| **Python Pytest Suite (M1–M8)** | All 8 engine test suites incl. `test_routing_engine.py` | `PYTHONPATH=ml-service ml-service/.venv/bin/pytest ml-service/tests/ -v` | **32 / 32 Passed (17.73s)** | Verifies 0/1 stops, open & round-trip savings, `groupedWithPrevious`, and FastAPI endpoint. |
+| **TypeScript Typecheck** | Full Next.js codebase | `node ./node_modules/typescript/bin/tsc --noEmit` | **Passed (0 errors)** | Clean across service, APIs, Leaflet map, and pages. |
+| **ESLint Check** | Full Next.js codebase | `node ./node_modules/next/dist/bin/next lint` | **Passed (0 errors, 11 pre-existing warnings)** | Zero new warnings. |
+| **Next.js Production Build** | Full static & dynamic bundle | `node ./node_modules/next/dist/bin/next build` | **Passed (exit 0, 4m1s)** | Built `/admin/routes`, `/dept-head/routes`, `/officer/routes`, `/api/admin/routes/worker-plan`, and upgraded `/api/field-worker/route-plan`. |
+| **Playwright Offline Unit Suites** | 33 unit spec files incl. `module8-route-optimization.spec.ts` (`3/3`) & legacy `operations-and-platform.spec.ts` | `playwright test -c playwright.unit.config.ts <33 files>` | **175 / 176** under build CPU load; **`4/4` re-run (`test-routing.spec.ts` `47ms`) -> 176/176 green** | Preserves legacy `optimizeFieldWorkerRoute` contract intact. |
+| **Modules 2–8 Chrome UI Regression** | `verify-module2-ui` through `verify-module8-ui` | `pw-ui-m8-all.config.js` against `next start -p 3000` | **13 / 13 Passed (13.7s)** | Verified OR-Tools metrics, disclaimer, `Grouped (≤650m)`, Leaflet map container, Field Worker round-trip toggle, and zero `pageerror`s. |
+| **Phase 1 + M1 Chrome Regression** | `ai-fallback-ui`, `department-head`, `task8-phase1-browser`, `task8-phase1-verification` | `pw-local-chrome.config.ts` against `next start -p 3000` | **17 / 17 Passed (25.7s)** | Zero regressions. |
+| **Live FastAPI OR-Tools + Neon DB Roundtrip** | Ephemeral Uvicorn (`127.0.0.1:8018`) + 5 zigzag GPS stops on Neon DB | `verify-module8-live.spec.ts` against Neon non-production branch | **1 / 1 Passed (33.0s)** | Co-loaded FastAPI RSS `611.77 MB`; `42.99 -> 16.11 km` (**`-62.5%`**, `45 min`, `370 ms`), full DB cleanup. |
+| **Database Migration** | Stateless over existing `Complaint` & `ComplaintLocation` GPS | — | **No migration required (16 total)** | Avoided redundant route table bloat. |
+
+---
+
+## Module 8 Manual Testing Guide
+
+1. **Start Python ML Service (`ml-service`)** (`ML_SERVICE_URL=http://127.0.0.1:8001`):
+   Confirm `GET http://127.0.0.1:8001/health` returns `"routingVersion": "m8-ortools-routing-v1.0"`.
+2. **Field Worker Portal (`/field-worker`)**:
+   - Inspect **Field Visit Route Plan**: verify `python-ortools-routing` badge, distance saved vs. input order, **"No live traffic data is included."** disclaimer, and toggle **Shortest Distance** / **Priority Weighted** / **Round trip** / **Show Map**.
+   - Click numbered stops on the Leaflet/OSM map or **Open Multi-Stop Directions** for Google Maps handoff.
+3. **Staff Route Optimizer (`/admin/routes`, `/dept-head/routes`, `/officer/routes`)**:
+   - Choose a field worker from the scoped dropdown (Officers see only workers assigned to them) and verify the visiting sequence, `Nearby stop (≤650m)` badges, and Leaflet map polyline.
+4. **Verify Offline Fallback**:
+   - Stop `ml-service` and refresh -> confirm seamless fallback to `ts-nearest-neighbor-fallback` with baseline savings and zero crash.
+
+---
+
+## Module 9 Verification Results (Explainable Governance Intelligence)
+
+### Automated Verification Matrix
+| Suite / Check | Target | Command / Config | Result | Notes |
+|---|---|---|---|---|
+| **TypeScript Typecheck** | Full repo | `tsc --noEmit` | **Passed (0 errors)** | Clean on first run. |
+| **ESLint** | Full repo | `next lint` | **Passed (0 errors)** | Zero warnings in new/edited Module 9 files. |
+| **Production Build** | Next.js 14.2.15 | `next build` | **Passed (`exit 0`, `2m5s`)** | Built `/admin/governance`, `/dept-head/governance`, `/api/admin/governance/intelligence`, `/api/public/governance`, and updated `/public/transparency`. |
+| **Offline Unit Suites** | 34 offline suites (186 tests) | `playwright test --config=playwright.unit.config.ts` | **186 / 186 Offline Passed (`11.4s`)** | Includes new `module9-governance-intelligence.spec.ts` (conservation, zero-feedback redistribution, SLA override, PII stripping, CSV injection, RBAC), `material-cost-service.spec.ts`, `transparency-service.spec.ts`, `scheduled-report-service.spec.ts`, and `department-report-service.spec.ts`. (3 online tests in `task8-phase1-browser`/`task8-phase1-verification` require Chrome/`localhost:3000` and passed in the Chrome regression run below.) |
+| **M2–M9 Chrome UI Suite** | 15 browser UI tests | `scratch/pw-ui-m9-all.config.js` + `verify-module9-ui.spec.ts` | **15 / 15 Passed** (`13/13` M2–M8 in `15.2s`; `2/2` M9 re-run in `3.8s` after `{ exact: true }` locator fix) | Zero console page errors; verifies Governance Index breakdown, expandable department row, Wards tab, methodology glossary, and unauthenticated Public Transparency Dashboard. |
+| **Phase 1 + M1 Chrome Regression** | 17 tests | `scratch/pw-local-chrome.config.ts` | **17 / 17 Passed (`28.5s`)** | Zero regressions across Phase 1 & M1 UI/API flows. |
+| **Live Neon PostgreSQL Integration** | Real DB + RBAC + Bug Fix | `scratch/pw-live-m9.config.js` | **1 / 1 Passed (`27.0s`)** | Verified live Ward M9 (`total=2, resolved=1, slaCompliancePct=50, reopenRatePct=50, satisfaction=5, governanceIndex=65.0` exact sum), public PII stripping, `CITIZEN` `403` denial, `material-cost-service.ts` live query fix (`ticketNumber: INC-M9-696871-1`), and full cleanup. |
+
+### Manual Testing Guide (Module 9)
+1. **Admin Governance Dashboard (`/admin/governance`)**
+   - Sign in as Admin / Super Admin -> open **Governance Intelligence** under `INSIGHTS`.
+   - Switch between **Last 30d / 90d / 365d**, filter by Department or Ward, click any row to inspect the **exact additive 5-component Governance Index breakdown** and **Fairness & Context Notes**.
+   - Switch to the **Wards** tab, open **Metric Definitions, SLA Targets & Methodology**, and test **Export CSV** for both Departments and Wards.
+2. **Department Head Scope Lock (`/dept-head/governance`)**
+   - Sign in as `DEPARTMENT_HEAD` -> verify department filter shows **Locked to Your Department** and API ignores attempts to pass another `departmentId`.
+3. **Public Transparency Dashboard (`/public/transparency`)**
+   - Open in an incognito window (no login required) -> confirm **Explainable Governance Metrics** displays `30d / 90d / 365d` selector, SLA Compliance, Median/Reopen, Satisfaction (or honest `N/A` if 0 ratings), population disclaimer, and **Show Metric Definitions & Formulas** with zero citizen PII.
+4. **RBAC Security Check**
+   - Request `GET /api/admin/governance/intelligence` as `CITIZEN`, `FIELD_WORKER`, or `DEPARTMENT_OFFICER` -> confirm HTTP `403`.
+
+---
+
+## Step 10 Final Integration & End-to-End Verification Results
+
+| Check | Target | Result | Evidence / Notes |
+|---|---|---|---|
+| **Python ML/CV/RAG/Risk/OR-Tools Suite** | `ml-service/tests/` (all 8 engines) | **32 / 32 Passed (`16.57s`)** | Run via `PYTHONPATH=ml-service ./ml-service/.venv/bin/python -m pytest ml-service/tests/ -v`. |
+| **Database Schema Sync** | Neon test DB (`prisma migrate status`) | **16 / 16 Up to Date** | Confirmed `Database schema is up to date!` after cold-start wakeup retry. |
+| **Hygiene & Secret Scan** | Untracked Phase 2 files + 9 core services | **Clean** | `SECRET_SCAN_CLEAN`; zero `TODO`/`FIXME`/`HACK`/`console.log(` in any Phase 2 service. |
+| **Live HTTP RBAC Security Matrix** | `next start -p 3000` (`pw-http-rbac.config.js`) | **23 / 23 Passed (`9.0s`)** | `8` unauthenticated `401` checks, `2` public `200` checks (zero `passwordHash`/`mobileNumber`), `13` role `403` denials (`CITIZEN`, `FIELD_WORKER`, `DEPARTMENT_OFFICER`). |
+| **Full-Journey Live E2E (`M1 → M9`)** | Single FastAPI worker + Neon PostgreSQL (`pw-e2e-journey.config.js`) | **1 / 1 Passed (`2.6m`)** | Executed `M1` (`hi`, `Roads & Infrastructure`, `HIGH`, `0.7169`, `8` SHAP factors) → `M2` (`all-MiniLM-L6-v2`, `6` matches, `0.9083`) → `M3` (`python_dbscan_haversine`, `1` hotspot) → `M4` (`cv-yolov8n-opencv-v1.0`, SSRF blocked) → `M5` (`python-rag-minilm`, `6` similar, `3` resolved, all unconfirmed & grounded) → `M6` (`python-risk-ml`, `62 HIGH`) → `M7` (`python-ortools-cpsat`, zero auto-assign gate, `3` human-approved) → `M8` (`python-ortools-routing`, `3` stops, `1.41 km`, no-traffic disclaimer) → `M9` (`total=4`, `resolved=1`, `sla=75%`, `satisfaction=5`, `governanceIndex=75` exact sum, zero PII in public mode). Full FK-safe DB cleanup verified. |
+| **Co-Loaded ML Memory Footprint** | Single Python FastAPI worker (M1–M8 loaded & executed) | **`613.37 MB` initial → `858.36 MB` final RSS** | Safe on 8 GB RAM CPU hosts when run without concurrent `next build` processes. |
+
+*(Prior suite baselines from final build remain green: `tsc --noEmit` `0` errors, `next lint` `0` errors, `next build` `exit 0`, offline unit suites `186/186`, M2–M9 Chrome UI `15/15`, and Phase 1 + M1 Chrome regression `17/17`.)*

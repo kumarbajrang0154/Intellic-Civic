@@ -166,3 +166,84 @@ Next.js API (/api/admin/analytics/risk-intelligence — Strict RBAC + Dept Head 
         └─► Neon PostgreSQL via Prisma (`CivicRiskSnapshot`, `AuditLog`)
               └─ Legacy `/api/admin/analytics/predictive` preserved cleanly for existing consumers
 ```
+
+
+---
+
+## 8. Module 7 Runtime Data Flow (Intelligent Resource Allocation)
+
+```text
+Admin (/admin/allocation) | Dept Head (/dept-head/allocation) | Officer (/officer/allocation)
+        │  [GET pool & history | POST optimize proposal | PATCH human-approved apply/discard]
+        ▼
+Next.js API (/api/admin/allocation — RBAC + Dept Lock + Officer Worker Scoping)
+        │
+        ├─► Real Worker & Queue Queries (`User` role=FIELD_WORKER, open loads, last GPS, unassigned tickets)
+        │
+        ├─► Python FastAPI OR-Tools CP-SAT Engine (/api/v1/allocation/optimize, Bearer ML_SERVICE_SECRET)
+        │     ├─ Hard constraints: department matching, availability, per-worker capacity cap
+        │     ├─ Multi-objective minimization: priority-weighted unassigned penalty, makespan/spread,
+        │     │     linearized quadratic load balance, Haversine road-factor distance, nearby <=650m grouping
+        │     └─ Side-by-side FIFO baseline comparison + explicit infeasible/unassigned list
+        │
+        ├─► Pure TypeScript Fallback (`runTsAllocationFallback` — `ts-balanced-greedy`)
+        │     └─ Priority-first balanced greedy with group affinity and identical feasibility checks
+        │
+        └─► Human Approval Gate (`ResourceAllocationPlan`, `AuditLog`)
+              └─ Applies checked items ONLY via existing `assignFieldWorkerToComplaint()` (`status -> ASSIGNED`)
+```
+
+
+---
+
+## 9. Module 8 Runtime Data Flow (Field Worker Route Optimization)
+
+```text
+Field Worker (/field-worker RoutePlanPanel) | Admin (/admin/routes) | Dept Head (/dept-head/routes) | Officer (/officer/routes)
+        │  [GET /api/field-worker/route-plan OR /api/admin/routes/worker-plan (strict RBAC + officer-worker scope)]
+        ▼
+Next.js Route Service (`src/services/route-planning-service.ts` — legacy `optimizeFieldWorkerRoute` preserved)
+        │
+        ├─► Live GPS Complaints (`ASSIGNED` / `IN_PROGRESS`, separates unmapped no-GPS stops)
+        │
+        ├─► Python FastAPI OR-Tools Routing Engine (/api/v1/routing/optimize, Bearer ML_SERVICE_SECRET)
+        │     ├─ Symmetric Haversine × 1.32 road-factor integer distance matrix (open-path dummy sink OR round-trip depot)
+        │     ├─ `PATH_CHEAPEST_ARC` + `GUIDED_LOCAL_SEARCH` (350 ms cap, single CPU thread)
+        │     ├─ Modes: `distance` (shortest path) & `priority` (urgency-weighted leg costs)
+        │     └─ Side-by-side FIFO Input & Nearest-Neighbor baselines + nearby <=650m consecutive badges
+        │
+        ├─► Pure TypeScript Fallback (`enrichFallbackRoute` — `ts-nearest-neighbor-fallback`)
+        │     └─ Nearest-neighbor + road factor + FIFO baseline + Google Maps directions URL
+        │
+        └─► Interactive Leaflet/OSM `RouteMap` (`route-map-inner.tsx` + `route-map.tsx`, ssr: false)
+              └─ Numbered markers (1..N), path polyline, optional dashed return leg, "No live traffic data" disclaimer
+```
+
+
+---
+
+## 10. Module 9 Runtime Data Flow (Explainable Governance Intelligence)
+
+```text
+Admin (/admin/governance) | Dept Head (/dept-head/governance) | Public (/public/transparency)
+        │  [GET /api/admin/governance/intelligence (RBAC + Dept Lock, JSON/CSV) OR GET /api/public/governance (Zero PII)]
+        ▼
+Next.js Governance Service (`src/services/governance-intelligence-service.ts` — Zero Python Model Needed)
+        │  Reuses: `resolveReportDateRange` + `escapeCsvCell`, `DEFAULT_SLA_HOURS`, `extractWardLabel`
+        │
+        ├─► PostgreSQL / Prisma Queries (`Complaint`, `Department`, `FieldWorker`, `SlaRule`, `Feedback`)
+        │     ├─ Staff mode: active worker counts + read-only latest M3 `GeoHotspotSnapshot` & M6 `CivicRiskSnapshot` counts
+        │     └─ Public mode: zero citizen PII, street segments stripped, `Dept Z \d+` synthetic departments excluded
+        │
+        ├─► Pure Auditable Calculator (`computeGovernanceIntelligence` — `m9-explainable-governance-v1.0`)
+        │     ├─ Exact additive status/SLA conservation across departments, wards, and global totals
+        │     ├─ Mean, Median, and P90 resolution hours + active `SlaRule`-backed breach tracking
+        │     ├─ Honest `null` citizen satisfaction & proportional weight redistribution when `feedbackCount === 0`
+        │     ├─ Complexity-weighted load (`CRITICAL=4..LOW=1`), worker density, and missing-population disclaimer
+        │     └─ Exact additive Governance Index (`0–100`): Resolution(25) + SLA(25) + Reopen(20) + Satisfaction(20) + Turnaround(10)
+        │
+        └─► Preserved Legacy Contracts (100% Backward Compatible)
+              ├─ `department-report-service.ts` & `/api/admin/reports/department-performance`
+              ├─ `transparency-service.ts` & `/api/public/transparency`
+              └─ Fixed `material-cost-service.ts` (`ticketId` + `deriveDepartmentCode`)
+```

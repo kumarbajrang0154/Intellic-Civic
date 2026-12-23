@@ -18,7 +18,7 @@ import {
 function makeMockDb(overrides?: {
   complaint?: {
     id: string;
-    ticketNumber: string;
+    ticketId: string;
     title: string;
     departmentId: string | null;
     assignment: { departmentOfficerId: string | null } | null;
@@ -44,7 +44,7 @@ function makeMockDb(overrides?: {
         return overrides?.complaint === undefined
           ? {
               id: 'cmp-1',
-              ticketNumber: 'IC-2026-101',
+              ticketId: 'IC-2026-101',
               title: 'Broken manhole cover',
               departmentId: 'dept-roads',
               assignment: { departmentOfficerId: 'officer-1' },

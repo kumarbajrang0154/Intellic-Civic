@@ -145,3 +145,72 @@
 ### Updated
 - `src/components/shared/app-shell.tsx`: Added `Predictive Risk` nav items for Admin and Department Head plus page title mapping.
 - `src/components/admin/predictive-analytics-card.tsx`: Added navigation link to `/admin/analytics/risk` while preserving existing `/api/admin/analytics/predictive` contract intact.
+
+
+---
+
+## [Module 7 — Intelligent Resource Allocation] — 2026-12-21
+### Added
+- Installed `ortools>=9.11.0` (`ortools-9.15.6755`, CPU-only, reusable for Module 8 routing) in `ml-service/.venv` and updated `ml-service/requirements.txt`.
+- Python Google OR-Tools CP-SAT Allocation Engine (`ml-service/`):
+  - `ml-service/app/allocation_engine.py`: `ResourceAllocationEngine` (`m7-ortools-cpsat-v1.0`) solving joint multi-task dispatch under strict department, availability, and capacity constraints with priority defense, makespan/spread + linearized quadratic load balance, Haversine distance, nearby `<=650m` task grouping, FIFO baseline comparison, and explicit infeasible/unassigned reporting.
+  - `ml-service/app/main.py`: Added Bearer-protected `POST /api/v1/allocation/optimize` plus `allocationVersion` / `allocationEvaluation` on `/health` & `/api/v1/model-info`.
+  - `ml-service/data/allocation_dataset.py` & `ml-service/train_evaluate_allocation.py`: 4 synthetic dispatch scenarios generating `ml-service/artifacts/allocation_evaluation_report.json`.
+  - `ml-service/tests/test_allocation_engine.py`: Pytest tests (`4` tests).
+- Next.js Service, API & UI:
+  - `src/services/resource-allocation-service.ts`: Zod schemas, pure TypeScript `runTsAllocationFallback` (`ts-balanced-greedy`), `resolveAllocationScope`, `ResourceAllocationPlan` persistence, `AuditLog` tracking, and human-approved `applyAllocationPlanDecision` delegating to existing `assignFieldWorkerToComplaint()`.
+  - `src/app/api/admin/allocation/route.ts` (`GET`/`POST`/`PATCH`).
+  - `src/components/admin/resource-allocation-dashboard.tsx`, `src/app/admin/allocation/page.tsx`, `src/app/dept-head/allocation/page.tsx`, and `src/app/officer/allocation/page.tsx`.
+  - `tests/unit/module7-resource-allocation.spec.ts` (`3` tests).
+- Additive Prisma schema & migration `prisma/migrations/20261221161000_module7_resource_allocation/migration.sql` (`ResourceAllocationPlan`).
+
+### Updated
+- `src/components/shared/app-shell.tsx`: Added `Resource Allocation` navigation items for Admin, Department Head, and Officer portals plus page title mapping. Existing `smart-assignment-service.ts`, `/api/admin/complaints/[id]/assignment-suggestions`, and `/api/complaints/[id]/assign` remain preserved untouched.
+
+
+---
+
+## [Module 8 — Field Worker Route Optimization] — 2026-12-21
+### Added
+- Python Google OR-Tools Routing Engine (`ml-service/`, zero new dependencies — reuses `ortools-9.15.6755`):
+  - `ml-service/app/routing_engine.py`: `RouteOptimizationEngine` (`m8-ortools-routing-v1.0`) building symmetric Haversine × `1.32` distance matrices and running `PATH_CHEAPEST_ARC` + `GUIDED_LOCAL_SEARCH` (350 ms cap) for both open-path (dummy zero-cost sink) and round-trip depot routes across `distance` and `priority` modes, with FIFO/NN baseline comparisons and `≤650m` consecutive grouping flags.
+  - `ml-service/app/main.py`: Added Bearer-protected `POST /api/v1/routing/optimize` plus `routingVersion` / `routingEvaluation` on `/health` & `/api/v1/model-info`.
+  - `ml-service/data/routing_dataset.py` & `ml-service/train_evaluate_routing.py`: 4 synthetic multi-stop routes generating `ml-service/artifacts/routing_evaluation_report.json`.
+  - `ml-service/tests/test_routing_engine.py`: Pytest tests (`4` tests).
+- Next.js Service, API & Leaflet/OSM Route UI:
+  - `src/app/api/admin/routes/worker-plan/route.ts` (`GET`, strict RBAC + officer-worker scoping).
+  - `src/components/field-worker/route-map-inner.tsx` & `src/components/field-worker/route-map.tsx` (SSR-safe Leaflet/OSM numbered markers, route polyline, dashed return leg, popups, auto-fit bounds).
+  - `src/components/admin/staff-route-planner.tsx`, `src/app/admin/routes/page.tsx`, `src/app/dept-head/routes/page.tsx`, and `src/app/officer/routes/page.tsx`.
+  - `tests/unit/module8-route-optimization.spec.ts` (`3` tests).
+
+### Updated
+- `src/services/route-planning-service.ts`: Added `staffRouteQuerySchema`, `enrichFallbackRoute`, `optimizeRouteWithOrTools`, and `getOptimizedRoutePlanForWorker` while preserving legacy `optimizeFieldWorkerRoute` and `getFieldWorkerPlannedRoute` untouched.
+- `src/app/api/field-worker/route-plan/route.ts`: Switched to `getOptimizedRoutePlanForWorker` with `returnToOrigin` support.
+- `src/components/field-worker/route-plan-panel.tsx`: Added solver badge, savings vs. FIFO baseline, `Round trip` toggle, `Grouped nearby` badges, disclaimer, and toggleable `RouteMap`.
+- `src/components/shared/app-shell.tsx`: Added `Route Optimization` navigation links for Admin, Department Head, and Officer portals plus page title mapping.
+
+
+---
+
+## [Module 9 — Explainable Governance Intelligence] — 2026-12-23
+### Added
+- `src/services/governance-intelligence-service.ts`: Deterministic governance calculator (`m9-explainable-governance-v1.0`) computing department & ward scorecards (`resolutionRatePct`, `avg`/`median`/`p90` resolution hours, live `SlaRule`-backed SLA compliance, reopen rate, honest zero-feedback satisfaction exclusion, complexity-weighted load, worker density, explicit missing-population disclaimer, additive `0–100` Governance Index, M3/M6 read-only context overlay, CSV export with `escapeCsvCell` formula-injection safety, and strict RBAC).
+- `src/app/api/admin/governance/intelligence/route.ts` (`GET`, JSON/CSV, `SUPER_ADMIN | ADMIN | DEPARTMENT_HEAD`, `Cache-Control: no-store`).
+- `src/app/api/public/governance/route.ts` (`GET`, unauthenticated zero-PII aggregate excluding `Dept Z \d+` test departments, `Cache-Control: public, s-maxage=60, stale-while-revalidate=120`).
+- `src/components/admin/governance-intelligence-dashboard.tsx`: Accessible inline SVG/CSS charts (zero new npm dependencies), Department/Ward tabs, expandable additive Governance Index breakdown, Fairness & Context Notes, Methodology Glossary, and CSV exports.
+- `src/app/admin/governance/page.tsx` and `src/app/dept-head/governance/page.tsx`.
+- `tests/unit/module9-governance-intelligence.spec.ts` (`6` tests).
+
+### Fixed & Updated
+- Fixed pre-existing Prisma runtime bugs in `src/services/material-cost-service.ts`: replaced invalid `complaint.ticketNumber` select with `complaint.ticketId` (mapped back to `ticketNumber` in DTO) and removed invalid `department.code` from Prisma select while keeping `departmentCode` backward-compatible via `deriveDepartmentCode()`. Updated matching mock field in `tests/unit/material-cost-service.spec.ts`.
+- Enhanced `src/app/public/transparency/page.tsx` with an Explainable Governance Metrics panel (`30d / 90d / 365d` selector, SLA, Median/Reopen, Satisfaction, Fairness Notes, Metric Definitions Glossary) while leaving `src/services/transparency-service.ts` untouched for 100% backward compatibility.
+- Added `Governance Intelligence` links to `src/components/shared/app-shell.tsx` (Admin `INSIGHTS`, Dept Head `MY DEPARTMENT`, and `getPageTitle`) and `src/app/admin/reports/page.tsx`.
+
+
+---
+
+## [Step 10 — Final Integration & End-to-End Testing] — 2026-12-23
+### Verified
+- Executed full live **UNDERSTAND → DETECT → ANALYZE → PREDICT → OPTIMIZE → RESOLVE → MEASURE** E2E journey across Modules 1–9 on one co-loaded FastAPI worker + Neon PostgreSQL test branch (`1/1` passed in `2.6m`, full FK-safe cleanup, final co-loaded RSS `858.36 MB`).
+- Verified `pytest` (`32/32`, `16.57s`), `prisma migrate status` (`16/16` migrations up to date), live HTTP RBAC security matrix (`23/23` checks: `8` unauth `401`, `2` public `200`, `13` role `403`), secret scan clean, and zero leftover `TODO`/`FIXME`/`HACK`/`console.log(` across all 9 Phase 2 services.
+- Note: Modules 7–9 + Step 10 documentation updates remain local uncommitted (awaiting push approval); Modules 1–6 are pushed on `origin/main` at `1f58900`.

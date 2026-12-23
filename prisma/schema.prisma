@@ -940,3 +940,40 @@ model CivicRiskSnapshot {
   @@index([ward, category, computedAt])
   @@map("civic_risk_snapshots")
 }
+
+model ResourceAllocationPlan {
+  id                   String    @id @default(uuid())
+  planKey              String    @unique @db.VarChar(80)
+  municipalityId       String?
+  departmentId         String?
+  solverBackend        String    @db.VarChar(48)
+  modelVersion         String    @db.VarChar(64)
+  status               String    @default("PROPOSED") @db.VarChar(24)
+  feasible             Boolean   @default(true)
+  workerCount          Int       @default(0)
+  taskCount            Int       @default(0)
+  assignedCount        Int       @default(0)
+  unassignedCount      Int       @default(0)
+  maxTasksPerWorker    Int       @default(6)
+  baselineSpread       Int       @default(0)
+  optimizedSpread      Int       @default(0)
+  baselineTotalDistKm  Float     @default(0)
+  optimizedTotalDistKm Float     @default(0)
+  baselineEstHours     Float     @default(0)
+  optimizedEstHours    Float     @default(0)
+  recommendationsJson  Json?
+  workerSummaryJson    Json?
+  unassignedTasksJson  Json?
+  constraintsJson      Json?
+  inferenceMs          Int?
+  createdByUserId      String?
+  approvedByUserId     String?
+  approvedAt           DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([municipalityId, createdAt])
+  @@index([departmentId, createdAt])
+  @@index([status])
+  @@map("resource_allocation_plans")
+}

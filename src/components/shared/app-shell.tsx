@@ -135,6 +135,9 @@ const SUPER_ADMIN_NAV: NavSection[] = [
       { type: 'leaf', title: 'Analytics & Reports', href: '/admin/analytics', icon: BarChart3 },
       { type: 'leaf', title: 'Geo-Spatial Intelligence', href: '/admin/analytics/geo', icon: Globe },
       { type: 'leaf', title: 'Predictive Risk', href: '/admin/analytics/risk', icon: AlertTriangle },
+      { type: 'leaf', title: 'Resource Allocation', href: '/admin/allocation', icon: Users },
+      { type: 'leaf', title: 'Route Optimization', href: '/admin/routes', icon: MapPin },
+      { type: 'leaf', title: 'Governance Intelligence', href: '/admin/governance', icon: ShieldCheck },
       { type: 'leaf', title: 'Department Performance', href: '/admin/reports', icon: ClipboardList },
       { type: 'leaf', title: 'Scheduled Exports', href: '/admin/reports/exports', icon: Download },
       { type: 'leaf', title: 'SLA Escalations', href: '/admin/sla', icon: AlertTriangle },
@@ -166,6 +169,9 @@ const DEPT_HEAD_NAV: NavSection[] = [
       { type: 'leaf', title: 'Department Queue', href: '/dept-head/complaints', icon: ClipboardList },
       { type: 'leaf', title: 'Geo Hotspots', href: '/dept-head/geo', icon: MapPin },
       { type: 'leaf', title: 'Predictive Risk', href: '/dept-head/risk', icon: AlertTriangle },
+      { type: 'leaf', title: 'Resource Allocation', href: '/dept-head/allocation', icon: Users },
+      { type: 'leaf', title: 'Route Optimization', href: '/dept-head/routes', icon: MapPin },
+      { type: 'leaf', title: 'Governance Intelligence', href: '/dept-head/governance', icon: ShieldCheck },
       { type: 'leaf', title: 'SLA Escalations', href: '/dept-head/sla', icon: AlertTriangle },
       { type: 'leaf', title: 'AI Suggestions', href: '/dept-head/ai-suggestions', icon: Sparkles },
       { type: 'leaf', title: 'Team Roster', href: '/dept-head/team', icon: Users },
@@ -190,6 +196,8 @@ const OFFICER_NAV: NavSection[] = [
     label: 'WORK',
     items: [
       { type: 'leaf', title: 'My Complaints', href: '/officer/complaints', icon: ClipboardList },
+      { type: 'leaf', title: 'Resource Allocation', href: '/officer/allocation', icon: Users },
+      { type: 'leaf', title: 'Route Optimization', href: '/officer/routes', icon: MapPin },
     ],
   },
   {
@@ -300,8 +308,28 @@ function getPageTitle(pathname: string, _role: UserRole): string {
   if (pathname.startsWith('/admin/municipalities')) return 'Multi-Municipality Onboarding';
   if (pathname.startsWith('/admin/staff')) return 'Staff & User Directory';
   if (pathname.startsWith('/admin/security')) return 'Security & Access Logs';
+  if (
+    pathname.startsWith('/admin/governance') ||
+    pathname.startsWith('/dept-head/governance')
+  ) {
+    return 'Explainable Governance Intelligence';
+  }
   if (pathname.startsWith('/admin/reports/exports')) return 'Scheduled Report Exports';
   if (pathname.startsWith('/admin/reports')) return 'Department Performance Reports';
+  if (
+    pathname.startsWith('/admin/routes') ||
+    pathname.startsWith('/dept-head/routes') ||
+    pathname.startsWith('/officer/routes')
+  ) {
+    return 'Field Worker Route Optimization';
+  }
+  if (
+    pathname.startsWith('/admin/allocation') ||
+    pathname.startsWith('/dept-head/allocation') ||
+    pathname.startsWith('/officer/allocation')
+  ) {
+    return 'Intelligent Resource Allocation';
+  }
   if (pathname.startsWith('/admin/analytics/risk') || pathname.startsWith('/dept-head/risk')) {
     return 'Predictive Civic Risk Intelligence';
   }

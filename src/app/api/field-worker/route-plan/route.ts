@@ -3,7 +3,7 @@ import { requireStaff } from '@/lib/admin-auth';
 import { captureException } from '@/lib/error-monitoring';
 import { checkRateLimit, rateLimitErrorResponse } from '@/lib/rate-limit';
 import {
-  getFieldWorkerPlannedRoute,
+  getOptimizedRoutePlanForWorker,
   routePlanQuerySchema,
 } from '@/services/route-planning-service';
 
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
       startLat: searchParams.get('startLat') ?? undefined,
       startLng: searchParams.get('startLng') ?? undefined,
       mode: searchParams.get('mode') ?? undefined,
+      returnToOrigin: searchParams.get('returnToOrigin') ?? undefined,
     });
 
     if (!parsed.success) {
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const route = await getFieldWorkerPlannedRoute(auth.user.id, parsed.data);
+    const route = await getOptimizedRoutePlanForWorker(auth.user.id, parsed.data);
     return NextResponse.json(
       { success: true, ...route },
       { status: 200, headers: { 'Cache-Control': 'no-store' } },

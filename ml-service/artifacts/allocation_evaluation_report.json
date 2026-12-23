@@ -1,0 +1,90 @@
+{
+  "evaluatedAt": "2026-12-21T16:08:05.939615+00:00",
+  "modelVersion": "m7-ortools-cpsat-v1.0",
+  "solverBackend": "python-ortools-cpsat",
+  "isSyntheticBenchmark": true,
+  "datasetName": "IntelliCivic Synthetic Multi-Crew Dispatch Scenarios (v1.0)",
+  "scenarioCount": 4,
+  "peakRssMb": 168.93,
+  "meanLatencyMs": 15.5,
+  "p50LatencyMs": 7.5,
+  "aggregateComparison": {
+    "fifoBaseline": {
+      "avgWorkloadSpread": 2.25,
+      "avgTotalDistanceKm": 13.25,
+      "avgEstCompletionHours": 7.1,
+      "avgCriticalAssignedPct": 75.0,
+      "avgNearbyGroupingPct": 8.3
+    },
+    "ortoolsCpSat": {
+      "avgWorkloadSpread": 1.5,
+      "avgTotalDistanceKm": 2.35,
+      "avgEstCompletionHours": 6.85,
+      "avgCriticalAssignedPct": 100.0,
+      "avgNearbyGroupingPct": 75.0,
+      "distanceReductionPct": 82.2
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "skewed_load_surge",
+      "solverStatus": "OPTIMAL",
+      "baselineSpread": 6,
+      "optimizedSpread": 4,
+      "baselineDistanceKm": 5.91,
+      "optimizedDistanceKm": 4.1,
+      "baselineEstHours": 11.33,
+      "optimizedEstHours": 9.78,
+      "baselineCriticalPct": 100.0,
+      "optimizedCriticalPct": 100.0,
+      "baselineGroupingPct": 33.3,
+      "optimizedGroupingPct": 100.0,
+      "inferenceMs": 42
+    },
+    {
+      "scenario": "tight_capacity_priority_defense",
+      "solverStatus": "OPTIMAL",
+      "baselineSpread": 0,
+      "optimizedSpread": 0,
+      "baselineDistanceKm": 9.14,
+      "optimizedDistanceKm": 4.49,
+      "baselineEstHours": 4.82,
+      "optimizedEstHours": 6.2,
+      "baselineCriticalPct": 0.0,
+      "optimizedCriticalPct": 100.0,
+      "baselineGroupingPct": 0.0,
+      "optimizedGroupingPct": 0.0,
+      "inferenceMs": 5
+    },
+    {
+      "scenario": "multi_department_cross_ward",
+      "solverStatus": "OPTIMAL",
+      "baselineSpread": 3,
+      "optimizedSpread": 2,
+      "baselineDistanceKm": 19.21,
+      "optimizedDistanceKm": 0.5,
+      "baselineEstHours": 7.63,
+      "optimizedEstHours": 6.6,
+      "baselineCriticalPct": 100.0,
+      "optimizedCriticalPct": 100.0,
+      "baselineGroupingPct": 0.0,
+      "optimizedGroupingPct": 100.0,
+      "inferenceMs": 9
+    },
+    {
+      "scenario": "ward_consolidation_cluster",
+      "solverStatus": "OPTIMAL",
+      "baselineSpread": 0,
+      "optimizedSpread": 0,
+      "baselineDistanceKm": 18.74,
+      "optimizedDistanceKm": 0.32,
+      "baselineEstHours": 4.63,
+      "optimizedEstHours": 4.81,
+      "baselineCriticalPct": 100.0,
+      "optimizedCriticalPct": 100.0,
+      "baselineGroupingPct": 0.0,
+      "optimizedGroupingPct": 100.0,
+      "inferenceMs": 6
+    }
+  ]
+}

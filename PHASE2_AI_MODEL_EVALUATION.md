@@ -211,3 +211,76 @@ Water Supply  [ 0, 0, 0, 0, 0, 8 ]  (F1: 0.9333, support: 8)
    - Replaced raw quadratic `n*(n-1)/2` pair counting and compressed `log1p` frequency scaling with normalized repeat-neighbor density ratio (`≤350 m`) and power-`0.9` volume scaling (raised `highVsLowScoreGap` from `25.2` -> `39.63` and `tierMacroF1` from `0.5167` -> `0.775`).
 2. **Honest `sMAPE` Error Analysis:** While scaled Ridge cut `MAE` (`-35%`) and `RMSE` (`-40%`) sharply vs. naive persistence, `sMAPE` was higher (`23.86%` vs. `12.00%`) because declining/low-volume cohorts (e.g., actual `4` vs. predicted `2`) amplify percentage ratios on small denominators.
 3. **Reporting Patterns ≠ Verified Failure:** High complaint frequency and trend scores capture citizen reporting and backlog pressure — they **do not directly prove physical infrastructure failure** without field verification. Synthetic error rates must not be presented as real-world municipal accuracy.
+
+
+---
+
+## Module 7 — Intelligent Resource Allocation (`m7-ortools-cpsat-v1.0`)
+
+### 1. Solver & Benchmark Dataset (`isSyntheticBenchmark: true`)
+- **Solver Stack:** `ortools-9.15.6755` (`cp_model.CpModel` / `CpSolver`, single deterministic worker thread `num_search_workers=1`, `max_time_in_seconds=1.5`, also reusable for Module 8 routing).
+- **Benchmark Source:** [ml-service/data/allocation_dataset.py](file:///home/bajrangkumarchaurasiya/Regular/Coding/smart-city-intelligence-platform/ml-service/data/allocation_dataset.py) (`IntelliCivic Synthetic Multi-Crew Dispatch Scenarios (v1.0)` — `4` scenarios: skewed load surge, tight-capacity priority defense, multi-department cross-ward, ward consolidation cluster).
+- **Runtime Footprint:** Standalone peak RSS **`168.93 MB`** (`604.74 MB` co-loaded full FastAPI serving RSS across M1–M7), mean **`15.5 ms`**, P50 **`7.5 ms`**.
+
+### 2. Aggregate Comparison vs. FIFO Baseline (`ml-service/artifacts/allocation_evaluation_report.json`)
+
+| Metric | FIFO Round-Robin Baseline | **Google OR-Tools CP-SAT (`m7-ortools-cpsat-v1.0`)** |
+|---|---|---|
+| **Avg Workload Spread (`max - min`)** | `2.25` | **`1.50`** (`-33.3%`) |
+| **Avg Estimated Total Distance (`km`)** | `13.25 km` | **`2.35 km`** (**`-82.2%`**) |
+| **Avg Est. Completion Window (`hrs`)** | `7.10 h` | **`6.85 h`** |
+| **Avg Critical Task Assigned (%)** | `75.0%` | **`100.0%`** |
+| **Avg Nearby Task Grouping (`≤650 m`)** | `8.3%` | **`75.0%`** (`100%` on 3 feasible scenarios) |
+
+*(Per-scenario status: `OPTIMAL` on all `4 / 4` scenarios.)*
+
+### 3. Honest Limitations & Assumptions
+1. **No Live Traffic Data:** Distances use Haversine straight-line multiplied by `ROAD_CIRCUITY_FACTOR = 1.32`, and completion hours assume `22 km/h` average urban travel plus static service-time heuristics (`CRITICAL=3.0h`, `HIGH=2.4h`, `MEDIUM=1.8h`, `LOW=1.2h`).
+2. **Tight-Capacity Completion Time Nuance:** In `tight_capacity_priority_defense`, CP-SAT had higher `estCompletionHours` (`6.2h` vs. `4.82h`) specifically because it **correctly defended** the `3.0h CRITICAL` sinkhole while FIFO greedily filled slots with shorter `LOW` tasks and dropped the `CRITICAL` complaint.
+3. **Human Approval Mandatory:** CP-SAT never mutates `Complaint.assignedFieldWorkerId`. Staff must approve recommendations explicitly via `PATCH /api/admin/allocation`.
+4. **Optional Skills Metadata:** The solver accepts worker `skills[]` tags when present; because the existing Phase 1 `User` schema has no skills column, production calls pass `skills: []` until staff skill tagging is added.
+
+
+---
+
+## Module 8 — Field Worker Route Optimization (`m8-ortools-routing-v1.0`)
+
+### 1. Solver & Benchmark Dataset (`isSyntheticBenchmark: true`)
+- **Solver Stack:** Reuses `ortools-9.15.6755` (`pywrapcp.RoutingIndexManager` + `RoutingModel`, `PATH_CHEAPEST_ARC` + `GUIDED_LOCAL_SEARCH`, `time_limit = 350 ms`, zero new dependencies).
+- **Benchmark Source:** [ml-service/data/routing_dataset.py](file:///home/bajrangkumarchaurasiya/Regular/Coding/smart-city-intelligence-platform/ml-service/data/routing_dataset.py) (`IntelliCivic Synthetic Multi-Stop Field Routing Benchmark (v1.0)` — `4` routes: 8-stop open zigzag, 10-stop round-trip depot, 6-stop clustered corridor, 7-stop priority-weighted).
+- **Runtime Footprint:** Standalone peak RSS **`146.26 MB`** (`611.77 MB` co-loaded full FastAPI serving RSS across M1–M8), mean **`353 ms`**, P50 **`352.0 ms`**.
+
+### 2. Aggregate Route Comparison (`ml-service/artifacts/routing_evaluation_report.json`)
+
+| Method | Avg Distance (`km`) | Avg Est. Travel Time (`min`) | Reduction vs. FIFO Input | Reduction vs. Nearest-Neighbor |
+|---|---|---|---|---|
+| FIFO Input Order Baseline | `52.49 km` | `143.0 min` | — | — |
+| Nearest-Neighbor Heuristic | `24.41 km` | — | `-53.5%` | — |
+| **OR-Tools Guided Local Search (`m8-ortools-routing-v1.0`)** | **`22.86 km`** | **`62.8 min`** | **`-56.5%`** | **`-6.4%`** |
+
+### 3. Honest Limitations
+1. **No Live Traffic Data:** Distances use Haversine straight-line × `1.32` road circuity factor; travel times simulate a constant `22 km/h` average urban speed with zero real-time congestion, turn restriction, or one-way street graph data.
+2. **External Turn-by-Turn Handoff:** For real road navigation, workers click **Open Multi-Stop Directions** (`googleMapsUrl`) with the OR-Tools-ordered waypoints.
+3. **Synthetic Benchmark:** Route scenarios are synthetic urban coordinate sets designed to benchmark solver quality vs. FIFO and Nearest-Neighbor heuristics.
+
+
+---
+
+## Module 9 — Explainable Governance Intelligence (`m9-explainable-governance-v1.0`)
+
+### 1. Metric Correctness, Consistency & Auditability (No ML Model Required)
+Module 9 evaluates deterministic SQL/Prisma governance aggregations rather than probabilistic predictions, verified across unit tests (`tests/unit/module9-governance-intelligence.spec.ts`) and live Neon PostgreSQL data:
+
+| Verification Check | Formula / Rule | Result |
+|---|---|---|
+| **Additive Conservation** | `sum(byDepartment) === sum(byWard) === summary` for total, resolved, and SLA breached counts | **Verified (Unit + Live)** |
+| **Governance Index Decomposition** | `Resolution(25) + SLA(25) + Reopen(20) + Satisfaction(20) + Turnaround(10)` rounded to 1 decimal | **Exact match (`65.0 = 12.5 + 12.5 + 10 + 20 + 10` on live Neon Ward M9)** |
+| **Zero-Feedback Honesty** | `feedbackCount === 0` sets `citizenSatisfactionAvg = null` and redistributes weight proportionally | **Verified (`activeWeightSum = 100`)** |
+| **Dynamic `SlaRule` Override** | Active `SlaRule.resolutionHours` overrides `DEFAULT_SLA_HOURS` | **Verified (`HIGH: 6h` turns 12h ticket into breach)** |
+| **Public PII & Synthetic Exclusion** | Zero street numbers, phones, emails, names, or `Dept Z \d+` departments | **Verified (Unit + Live Neon)** |
+| **CSV Formula-Injection Safety** | Leading `=`, `+`, `-`, `@`, `\t`, `\r` neutralized via `escapeCsvCell()` | **Verified (Departments & Wards CSV)** |
+
+### 2. Known Limitations & Fairness Caveats
+1. **No Population Column in Schema:** Per-capita rates (e.g., complaints per 10,000 residents) are **not computed** because neither `Municipality` nor `ComplaintLocation` stores population data; the API and UI display an explicit disclaimer instead of fabricating denominators.
+2. **Sample-Size Volatility:** Cohorts with `< 3` complaints are tagged `LOW_DATA` and `< 10` are tagged `LIMITED` so small wards are not over-interpreted.
+3. **Feedback Selection Bias:** Satisfaction averages carry response-rate caveats whenever `< 25%` of resolved tickets receive citizen ratings.

@@ -12,23 +12,62 @@ import {
   Clock,
   Filter,
   Inbox,
+  Info,
   MapPin,
   RefreshCw,
+  Repeat,
+  Scale,
   ShieldCheck,
+  Star,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { PublicTransparencyReport } from '@/services/transparency-service';
+import type { GovernanceIntelligenceReport } from '@/services/governance-intelligence-service';
+
+function getWindowDates(days: number) {
+  const end = new Date();
+  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
+  return {
+    from: start.toISOString().slice(0, 10),
+    to: end.toISOString().slice(0, 10),
+  };
+}
 
 export default function PublicTransparencyPage() {
   const [report, setReport] = React.useState<PublicTransparencyReport | null>(null);
+  const [govReport, setGovReport] = React.useState<GovernanceIntelligenceReport | null>(null);
+  const [govDays, setGovDays] = React.useState<number>(89);
+  const [govLoading, setGovLoading] = React.useState<boolean>(false);
+  const [showGlossary, setShowGlossary] = React.useState<boolean>(false);
   const [departmentFilter, setDepartmentFilter] = React.useState<string>('');
   const [wardFilter, setWardFilter] = React.useState<string>('');
   const [loading, setLoading] = React.useState<boolean>(true);
   const [refreshing, setRefreshing] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  const loadGovernance = React.useCallback(async (dept: string, ward: string, days: number) => {
+    setGovLoading(true);
+    try {
+      const range = getWindowDates(days);
+      const params = new URLSearchParams({ from: range.from, to: range.to });
+      if (dept) params.set('departmentId', dept);
+      if (ward) params.set('ward', ward);
+      const res = await fetch(`/api/public/governance?${params.toString()}`);
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data) {
+        setGovReport(json.data);
+      } else {
+        setGovReport(null);
+      }
+    } catch {
+      setGovReport(null);
+    } finally {
+      setGovLoading(false);
+    }
+  }, []);
 
   const loadReport = React.useCallback(
     async (dept: string, ward: string, isRefresh = false) => {
@@ -66,6 +105,10 @@ export default function PublicTransparencyPage() {
   React.useEffect(() => {
     loadReport(departmentFilter, wardFilter);
   }, [departmentFilter, wardFilter, loadReport]);
+
+  React.useEffect(() => {
+    loadGovernance(departmentFilter, wardFilter, govDays);
+  }, [departmentFilter, wardFilter, govDays, loadGovernance]);
 
   const handleResetFilters = () => {
     setDepartmentFilter('');
@@ -473,6 +516,141 @@ export default function PublicTransparencyPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Explainable Governance Metrics (Module 9) */}
+            {govReport && (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base sm:text-lg flex items-center gap-2">
+                        <Scale className="w-4 h-4 text-[#3468A1]" aria-hidden="true" />
+                        Explainable Governance Metrics
+                      </CardTitle>
+                      <CardDescription>
+                        Auditable SLA, turnaround, reopen, and satisfaction metrics for window{' '}
+                        {govReport.range.from} to {govReport.range.to} (UTC)
+                      </CardDescription>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { label: '30d', days: 29 },
+                        { label: '90d', days: 89 },
+                        { label: '365d', days: 364 },
+                      ].map((opt) => (
+                        <Button
+                          key={opt.label}
+                          type="button"
+                          size="sm"
+                          variant={govDays === opt.days ? 'default' : 'outline'}
+                          className={`h-8 text-xs px-2.5 ${
+                            govDays === opt.days ? 'bg-[#3468A1] text-white' : ''
+                          }`}
+                          disabled={govLoading}
+                          onClick={() => setGovDays(opt.days)}
+                        >
+                          {opt.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="rounded-xl border border-[#E5E2D9] bg-[#F2EFE6]/40 p-3.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6B64]">
+                        Governance Index
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#131E20] mt-1">
+                        {govReport.summary.governanceIndex !== null
+                          ? `${govReport.summary.governanceIndex.toFixed(1)} / 100`
+                          : 'N/A'}
+                      </div>
+                      <div className="text-xs text-[#6E6B64] mt-0.5">
+                        {govReport.summary.totalComplaints} cases ({govReport.summary.dataQuality})
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E5E2D9] bg-[#F2EFE6]/40 p-3.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6B64]">
+                        SLA Compliance
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#3B8F68] mt-1">
+                        {govReport.summary.slaCompliancePct !== null
+                          ? `${govReport.summary.slaCompliancePct}%`
+                          : 'N/A'}
+                      </div>
+                      <div className="text-xs text-[#6E6B64] mt-0.5">
+                        {govReport.summary.slaBreachedCount} breached / {govReport.summary.slaEvaluatedCount}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E5E2D9] bg-[#F2EFE6]/40 p-3.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6B64] flex items-center gap-1">
+                        <Repeat className="w-3 h-3" aria-hidden="true" />
+                        Median / Reopen
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#131E20] mt-1">
+                        {govReport.summary.medianResolutionHours !== null
+                          ? `${govReport.summary.medianResolutionHours}h`
+                          : 'N/A'}
+                      </div>
+                      <div className="text-xs text-[#6E6B64] mt-0.5">
+                        {govReport.summary.reopenRatePct}% reopened ({govReport.summary.reopenedCount})
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#E5E2D9] bg-[#F2EFE6]/40 p-3.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#6E6B64] flex items-center gap-1">
+                        <Star className="w-3 h-3" aria-hidden="true" />
+                        Citizen Satisfaction
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#131E20] mt-1">
+                        {govReport.summary.citizenSatisfactionAvg !== null
+                          ? `${govReport.summary.citizenSatisfactionAvg} / 5`
+                          : 'N/A'}
+                      </div>
+                      <div className="text-xs text-[#6E6B64] mt-0.5">
+                        {govReport.summary.feedbackCount > 0
+                          ? `${govReport.summary.feedbackCount} verified ratings`
+                          : '0 ratings (weight redistributed)'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 space-y-1">
+                    {govReport.globalFairnessNotes.map((note, idx) => (
+                      <p key={idx}>{note}</p>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-[#E5E2D9]/70 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowGlossary((v) => !v)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3468A1] hover:underline"
+                    >
+                      <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                      {showGlossary ? 'Hide' : 'Show'} Metric Definitions & Formulas
+                    </button>
+                    {showGlossary && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mt-3">
+                        {govReport.metricDefinitions.map((m) => (
+                          <div
+                            key={m.key}
+                            className="rounded-lg border border-[#E5E2D9] bg-white p-2.5 space-y-0.5"
+                          >
+                            <div className="text-xs font-bold text-[#131E20]">{m.label}</div>
+                            <div className="text-[11px] font-mono text-[#3468A1]">{m.formula}</div>
+                            <div className="text-[11px] text-[#6E6B64]">{m.caveat}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             <div className="text-xs text-[#6E6B64] flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-6">
               <span>

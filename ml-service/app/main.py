@@ -12,11 +12,13 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
+from app.allocation_engine import ALLOCATION_ENGINE_VERSION, ResourceAllocationEngine
 from app.duplicate_engine import DUPLICATE_ENGINE_VERSION, LOCAL_MODEL_DIR, SemanticDuplicateEngine
 from app.geo_engine import GEO_ENGINE_VERSION, GeoSpatialEngine
 from app.investigation_engine import INVESTIGATION_ENGINE_VERSION, InvestigationEngine
 from app.predictor import CivicTriageEngine
 from app.risk_engine import RISK_ENGINE_VERSION, PredictiveRiskEngine
+from app.routing_engine import ROUTING_ENGINE_VERSION, RouteOptimizationEngine
 from app.vision_engine import CV_MODEL_NAME, CV_MODEL_VERSION, CivicVisionEngine
 
 REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "evaluation_report.json"
@@ -25,6 +27,8 @@ GEO_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "geo_ev
 CV_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "cv_evaluation_report.json"
 INV_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "investigation_evaluation_report.json"
 RISK_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "risk_evaluation_report.json"
+ALLOC_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "allocation_evaluation_report.json"
+ROUTING_REPORT_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "routing_evaluation_report.json"
 
 engine = CivicTriageEngine()
 dup_engine = SemanticDuplicateEngine()
@@ -32,6 +36,8 @@ geo_engine = GeoSpatialEngine()
 vision_engine = CivicVisionEngine()
 inv_engine = InvestigationEngine(dup_engine)
 risk_engine = PredictiveRiskEngine()
+alloc_engine = ResourceAllocationEngine()
+routing_engine = RouteOptimizationEngine()
 
 
 @asynccontextmanager
@@ -210,6 +216,58 @@ class RiskAnalyzeRequest(BaseModel):
     referenceNowIso: str | None = Field(default=None, max_length=64)
 
 
+class AllocationWorkerPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=128)
+    name: str = Field(..., min_length=1, max_length=160)
+    role: str = Field(default="FIELD_WORKER", max_length=40)
+    departmentId: str | None = Field(default=None, max_length=128)
+    isAvailable: bool = Field(default=True)
+    currentOpenLoad: int = Field(default=0, ge=0)
+    lastLatitude: float | None = Field(default=None)
+    lastLongitude: float | None = Field(default=None)
+    skills: list[str] = Field(default_factory=list, max_length=16)
+
+
+class AllocationTaskPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=128)
+    ticketId: str = Field(default="", max_length=128)
+    title: str = Field(default="", max_length=300)
+    priority: str | None = Field(default="MEDIUM", max_length=32)
+    departmentId: str | None = Field(default=None, max_length=128)
+    categoryName: str | None = Field(default=None, max_length=160)
+    ward: str | None = Field(default=None, max_length=160)
+    latitude: float | None = Field(default=None)
+    longitude: float | None = Field(default=None)
+
+
+class AllocationOptimizeRequest(BaseModel):
+    workers: list[AllocationWorkerPayload] = Field(default_factory=list, max_length=150)
+    tasks: list[AllocationTaskPayload] = Field(default_factory=list, max_length=150)
+    maxTasksPerWorker: int = Field(default=6, ge=1, le=25)
+    timeLimitSeconds: float = Field(default=1.5, ge=0.2, le=5.0)
+
+
+class RouteStopPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=128)
+    ticketId: str = Field(default="", max_length=128)
+    title: str = Field(default="", max_length=300)
+    titleEn: str | None = Field(default=None, max_length=300)
+    status: str = Field(default="ASSIGNED", max_length=32)
+    priority: str | None = Field(default="MEDIUM", max_length=32)
+    address: str | None = Field(default=None, max_length=400)
+    latitude: float | None = Field(default=None)
+    longitude: float | None = Field(default=None)
+
+
+class RouteOptimizeRequest(BaseModel):
+    stops: list[RouteStopPayload] = Field(default_factory=list, max_length=40)
+    startLat: float | None = Field(default=None, ge=-90, le=90)
+    startLng: float | None = Field(default=None, ge=-180, le=180)
+    mode: Literal["distance", "priority"] = Field(default="distance")
+    returnToOrigin: bool = Field(default=False)
+    timeLimitSeconds: float = Field(default=0.35, ge=0.15, le=2.0)
+
+
 @app.get("/health")
 def health_check() -> dict[str, Any]:
     return {
@@ -227,6 +285,8 @@ def health_check() -> dict[str, Any]:
         "visionModelLoaded": vision_engine.is_model_loaded,
         "investigationVersion": INVESTIGATION_ENGINE_VERSION,
         "riskVersion": RISK_ENGINE_VERSION,
+        "allocationVersion": ALLOCATION_ENGINE_VERSION,
+        "routingVersion": ROUTING_ENGINE_VERSION,
         "rssMb": engine.get_rss_mb(),
     }
 
@@ -239,6 +299,8 @@ def get_model_info() -> dict[str, Any]:
     cv_report: dict[str, Any] | None = None
     inv_report: dict[str, Any] | None = None
     risk_report: dict[str, Any] | None = None
+    alloc_report: dict[str, Any] | None = None
+    routing_report: dict[str, Any] | None = None
     if REPORT_PATH.exists():
         try:
             report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
@@ -269,6 +331,16 @@ def get_model_info() -> dict[str, Any]:
             risk_report = json.loads(RISK_REPORT_PATH.read_text(encoding="utf-8"))
         except Exception:
             risk_report = None
+    if ALLOC_REPORT_PATH.exists():
+        try:
+            alloc_report = json.loads(ALLOC_REPORT_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            alloc_report = None
+    if ROUTING_REPORT_PATH.exists():
+        try:
+            routing_report = json.loads(ROUTING_REPORT_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            routing_report = None
 
     return {
         "ok": engine.is_loaded,
@@ -281,6 +353,8 @@ def get_model_info() -> dict[str, Any]:
         "visionVersion": CV_MODEL_VERSION,
         "investigationVersion": INVESTIGATION_ENGINE_VERSION,
         "riskVersion": RISK_ENGINE_VERSION,
+        "allocationVersion": ALLOCATION_ENGINE_VERSION,
+        "routingVersion": ROUTING_ENGINE_VERSION,
         "rssMb": engine.get_rss_mb(),
         "evaluation": report,
         "duplicateEvaluation": dup_report,
@@ -288,6 +362,8 @@ def get_model_info() -> dict[str, Any]:
         "visionEvaluation": cv_report,
         "investigationEvaluation": inv_report,
         "riskEvaluation": risk_report,
+        "allocationEvaluation": alloc_report,
+        "routingEvaluation": routing_report,
     }
 
 
@@ -365,4 +441,26 @@ def analyze_predictive_risk(payload: RiskAnalyzeRequest) -> dict[str, Any]:
         lookback_days=payload.lookbackDays,
         horizon_days=payload.horizonDays,
         reference_now_iso=payload.referenceNowIso,
+    )
+
+
+@app.post("/api/v1/allocation/optimize", dependencies=[Depends(verify_internal_secret)])
+def optimize_resource_allocation(payload: AllocationOptimizeRequest) -> dict[str, Any]:
+    return alloc_engine.optimize(
+        workers=[w.model_dump() for w in payload.workers],
+        tasks=[t.model_dump() for t in payload.tasks],
+        max_tasks_per_worker=payload.maxTasksPerWorker,
+        time_limit_seconds=payload.timeLimitSeconds,
+    )
+
+
+@app.post("/api/v1/routing/optimize", dependencies=[Depends(verify_internal_secret)])
+def optimize_field_route(payload: RouteOptimizeRequest) -> dict[str, Any]:
+    return routing_engine.optimize(
+        stops=[s.model_dump() for s in payload.stops],
+        start_lat=payload.startLat,
+        start_lng=payload.startLng,
+        mode=payload.mode,
+        return_to_origin=payload.returnToOrigin,
+        time_limit_seconds=payload.timeLimitSeconds,
     )

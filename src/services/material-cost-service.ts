@@ -93,7 +93,7 @@ export interface DepartmentSummaryRecordLike {
     departmentId: string | null;
     department: {
       id: string;
-      code: string;
+      code?: string | null;
       name: string;
     } | null;
   };
@@ -105,7 +105,7 @@ export interface MaterialCostDbClient {
       where: { id: string };
       select: {
         id: true;
-        ticketNumber: true;
+        ticketId: true;
         title: true;
         departmentId: true;
         assignment: {
@@ -116,7 +116,7 @@ export interface MaterialCostDbClient {
       };
     }): Promise<{
       id: string;
-      ticketNumber: string;
+      ticketId: string;
       title: string;
       departmentId: string | null;
       assignment: {
@@ -350,7 +350,7 @@ async function loadScopedComplaint(
     where: { id: complaintId },
     select: {
       id: true,
-      ticketNumber: true,
+      ticketId: true,
       title: true,
       departmentId: true,
       assignment: {
@@ -423,7 +423,7 @@ export async function listComplaintMaterials(
 
   return {
     complaintId: complaint.id,
-    ticketNumber: complaint.ticketNumber,
+    ticketNumber: complaint.ticketId,
     title: complaint.title,
     entries,
     summary: summarizeComplaintCost(entries),
@@ -502,6 +502,23 @@ export async function recordComplaintMaterialEntry(
   };
 }
 
+function deriveDepartmentCode(
+  dept: { id: string; name: string; code?: string | null } | null,
+): string {
+  if (!dept) return 'UNASSIGNED';
+  if (typeof dept.code === 'string' && dept.code.trim()) {
+    return dept.code.trim().toUpperCase();
+  }
+  const slug = dept.name
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part.slice(0, 4))
+    .join('-');
+  return (slug || dept.id).slice(0, 24);
+}
+
 /**
  * Aggregates material costs by department from raw entry rows without exposing citizen PII.
  */
@@ -537,7 +554,7 @@ export function summarizeDepartmentMaterialCosts(
     } else {
       buckets.set(key, {
         departmentId: dept?.id ?? null,
-        departmentCode: dept?.code ?? 'UNASSIGNED',
+        departmentCode: deriveDepartmentCode(dept),
         departmentName: dept?.name ?? 'Unassigned Department',
         totalPaise: lineTotal,
         entryCount: 1,
@@ -624,7 +641,6 @@ export async function getDepartmentMaterialCostSummary(
           department: {
             select: {
               id: true,
-              code: true,
               name: true,
             },
           },

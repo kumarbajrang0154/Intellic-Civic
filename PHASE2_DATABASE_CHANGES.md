@@ -103,3 +103,29 @@ Executed against Neon branch `ep-raspy-voice-aerpv8ej.c-2.us-east-2.aws.neon.tec
    - Indexes: `(runKey, riskScore)`, `(municipalityId, computedAt)`, `(departmentId, computedAt)`, `(ward, category, computedAt)`.
 2. **Legacy Compatibility Preserved:**
    - Existing `src/services/predictive-analytics-service.ts` and `/api/admin/analytics/predictive` remain untouched and backward-compatible.
+
+
+---
+
+## Module 7 Changes — Applied (`20261221161000_module7_resource_allocation`)
+Executed against Neon branch `ep-raspy-voice-aerpv8ej.c-2.us-east-2.aws.neon.tech` (`16` migrations applied, zero destructive operations).
+
+1. **New Table `ResourceAllocationPlan` (`resource_allocation_plans`):**
+   - Stores proposed and approved constraint-optimized dispatch plans without auto-assigning citizen complaints: `id`, `planKey` (`UNIQUE`), `municipalityId`, `departmentId`, `solverBackend` (`python-ortools-cpsat` | `ts-balanced-greedy`), `modelVersion`, `status` (`PROPOSED` | `PARTIALLY_APPLIED` | `APPLIED` | `DISCARDED`), `feasible`, `workerCount`, `taskCount`, `assignedCount`, `unassignedCount`, `maxTasksPerWorker`, `baselineSpread`, `optimizedSpread`, `baselineTotalDistKm`, `optimizedTotalDistKm`, `baselineEstHours`, `optimizedEstHours`, `recommendationsJson`, `workerSummaryJson`, `unassignedTasksJson`, `constraintsJson`, `inferenceMs`, `createdByUserId`, `approvedByUserId`, `approvedAt`, `createdAt`, and `updatedAt`.
+   - Indexes: `(municipalityId, createdAt)`, `(departmentId, createdAt)`, `(status)`.
+2. **Legacy Compatibility Preserved:**
+   - Existing `src/services/smart-assignment-service.ts`, `/api/admin/complaints/[id]/assignment-suggestions`, and `/api/complaints/[id]/assign` remain untouched.
+
+
+---
+
+## Module 8 Changes — No Database Migration Required
+- **Stateless Live Optimization:** Module 8 computes Google OR-Tools TSP / open-path VRP routes directly from live `Complaint` (`assignedFieldWorkerId`, `priority`, `status`) and `ComplaintLocation` (`latitude`, `longitude`, `address`) records without introducing redundant route snapshot tables (`16` total migrations remain applied on Neon test branch).
+
+---
+
+## Module 9 — Explainable Governance Intelligence (No Database Migration Required)
+- **Read-Only PostgreSQL Aggregation:** Module 9 aggregates directly over existing `Complaint`, `Department`, `FieldWorker`, `SlaRule`, `Feedback`, `CivicRiskSnapshot`, and `GeoHotspotSnapshot` models (`16` total migrations remain applied; zero schema changes, zero destructive operations).
+- **Pre-Existing Bug Fixed (`src/services/material-cost-service.ts`):**
+  - Replaced nonexistent Prisma column `complaint.ticketNumber` with `complaint.ticketId` in `select` clauses (mapped back to `ticketNumber` in the returned API DTO for backward compatibility).
+  - Removed nonexistent Prisma column `department.code` from `select` clauses and added `deriveDepartmentCode()` so `scheduled-report-service.ts` and existing unit tests keep `departmentCode` intact while real PostgreSQL queries succeed without `PrismaClientValidationError`.
